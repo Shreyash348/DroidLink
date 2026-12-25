@@ -6,17 +6,19 @@ import { execFileSync } from "node:child_process";
 
 const server = createServer((sock) => {
   let buf = "";
+  let sent = false;
   sock.on("data", (chunk) => {
     buf += chunk.toString();
-    if (buf.includes('"AUTH"')) {
+    if (!sent && buf.includes('"AUTH"')) {
+      sent = true;
       sock.write(JSON.stringify({ type: "AUTH_OK", device: "FakePhone" }) + "\n");
       setTimeout(() => {
-        sock.write(JSON.stringify({ type: "INPUT_TOUCH", action: "tap", x: 0.02, y: 0.02 }) + "\n");
-        sock.write(JSON.stringify({ type: "INPUT_KEY", key: "VOLUME_UP" }) + "\n");
-        console.log("fake phone sent tap(0.02,0.02) + VOLUME_UP");
+        sock.write(JSON.stringify({ type: "INPUT_TOUCH", action: "tap", x: 0.25, y: 0.25 }) + "\n");
+        console.log("fake phone sent tap(0.25,0.25) (once, no volume key)");
       }, 600);
     }
   });
+  sock.on("error", () => undefined);
 });
 await new Promise((res) => server.listen(27184, "127.0.0.1", res));
 console.log("fake phone listening on 27184");
@@ -51,7 +53,7 @@ await wait(400);
 console.log("connect-by-ip click:", await evaluate(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('Connect by IP')); if (b) { b.click(); return !b.disabled; } return 'nf'; })()`));
 await wait(3500);
 const cursor = execFileSync("powershell.exe", ["-NoProfile", "-Command",
-  "Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class C{[DllImport(\"user32.dll\")]public static extern bool GetCursorPos(out P p);public struct P{public int X;public int Y;}}'; $p = New-Object C+P; [C]::GetCursorPos([ref]$p) | Out-Null; \"$($p.X),$($p.Y)\""],
+  "Add-Type -AssemblyName System.Windows.Forms; $p=[System.Windows.Forms.Cursor]::Position; \"$($p.X),$($p.Y)\""],
   { encoding: "utf8" }).trim();
 console.log("cursor after phone tap (expect near top-left ~2% of screen):", cursor);
 ws.close();

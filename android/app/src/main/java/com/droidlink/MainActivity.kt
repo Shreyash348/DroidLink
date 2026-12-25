@@ -34,7 +34,7 @@ import com.droidlink.ui.theme.DroidLinkTheme
 import org.json.JSONObject
 import java.security.SecureRandom
 
-private enum class Tab(val label: String) { LAPTOP("Laptop"), CONNECT("Connect"), SCREEN("Laptop Screen"), SETTINGS("Settings") }
+private enum class Tab(val label: String) { LAPTOP("Laptop"), CONNECT("Connect"), SCREEN("Screen"), SETTINGS("Settings") }
 
 class MainActivity : ComponentActivity() {
     private val notifLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
@@ -225,13 +225,16 @@ private fun LaptopScreenTab() {
         Text("Tap = mouse click on the laptop. Drag = swipe/drag. Buttons send real keys to the laptop.", style = MaterialTheme.typography.bodySmall)
         val bmp = frame
         Box(
-            Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(MaterialTheme.colorScheme.surfaceVariant),
+            Modifier.fillMaxWidth()
+                .then(if (bmp != null) Modifier.aspectRatio(bmp.width.toFloat() / bmp.height.toFloat()) else Modifier.aspectRatio(16f / 9f))
+                .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
             if (bmp != null) {
                 Image(
                     bitmap = bmp.asImageBitmap(),
                     contentDescription = "Laptop screen",
+                    contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
                     modifier = Modifier.fillMaxSize()
                         .pointerInput(bmp) {
                             detectTapGestures { offset ->
@@ -259,14 +262,23 @@ private fun LaptopScreenTab() {
         }
         if (lastInput.isNotBlank()) Text("Last input sent: $lastInput", style = MaterialTheme.typography.bodySmall)
 
-        val keys = listOf("ENTER", "ESCAPE", "TAB", "BACKSPACE", "DELETE", "ARROW_UP", "ARROW_DOWN", "ARROW_LEFT", "ARROW_RIGHT", "HOME", "META", "VOLUME_UP", "VOLUME_DOWN")
+        val keys = listOf(
+            "ENTER" to "Enter", "ESCAPE" to "Esc", "TAB" to "Tab", "BACKSPACE" to "Bksp",
+            "DELETE" to "Del", "HOME" to "Home", "META" to "Win", "VOLUME_UP" to "Vol +",
+            "ARROW_UP" to "↑", "ARROW_DOWN" to "↓", "ARROW_LEFT" to "←", "ARROW_RIGHT" to "→",
+            "VOLUME_DOWN" to "Vol −",
+        )
         Text("Keys", style = MaterialTheme.typography.titleSmall)
-        // simple wrapping rows
         keys.chunked(4).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { k ->
-                    OutlinedButton(onClick = { send(JSONObject().put("type", "INPUT_KEY").put("key", k)) }) { Text(k.replace("_", " ").lowercase().replaceFirstChar { it.uppercase() }) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                row.forEach { (k, label) ->
+                    OutlinedButton(
+                        onClick = { send(JSONObject().put("type", "INPUT_KEY").put("key", k)) },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+                    ) { Text(label, maxLines = 1) }
                 }
+                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
         OutlinedTextField(text, { text = it }, label = { Text("Type on laptop") }, singleLine = true, modifier = Modifier.fillMaxWidth())
