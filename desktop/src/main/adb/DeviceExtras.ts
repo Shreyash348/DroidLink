@@ -35,6 +35,68 @@ export class DeviceExtras {
       .sort((a, b) => a.label.localeCompare(b.label));
   }
 
+  // ---- Real labels + icons via the on-phone DroidLink agent (IconService).
+  // Desktop reaches it only through an adb-forwarded localhost port.
+  private static readonly AGENT_PORT = 27183;
+  private iconCache = new Map<string, string>();
+  private agentReady = false;
+
+  private async agentPing(): Promise<boolean> {
+    try {
+      const r = await fetch(`http://127.0.0.1:${DeviceExtras.AGENT_PORT}/ping`, { signal: AbortSignal.timeout(900) });
+      return r.ok;
+    } catch { return false; }
+  }
+
+  async ensureIconAgent(serialRaw: string): Promise<boolean> {
+    if (this.agentReady && await this.agentPing()) return true;
+    const serial = DeviceExtras.serial(serialRaw);
+    try {
+      await this.run(["-s", serial, "forward", `tcp:${DeviceExtras.AGENT_PORT}`, `tcp:${DeviceExtras.AGENT_PORT}`]);
+      await this.run(["-s", serial, "shell", "am", "start-foreground-service", "-n", "com.droidlink/.services.IconService"]);
+    } catch { return false; }
+    for (let i = 0; i < 6; i++) {
+      if (await this.agentPing()) { this.agentReady = true; return true; }
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    return false;
+  }
+
+  /** Real launcher labels from PackageManager on the phone (agent), falling
+   *  back to pretty names when the agent/APK is unavailable. */
+  async listAppsReal(serialRaw: string): Promise<Array<{ pkg: string; label: string; realLabel: boolean }>> {
+    const serial = DeviceExtras.serial(serialRaw);
+    if (await this.ensureIconAgent(serial)) {
+      try {
+        const r = await fetch(`http://127.0.0.1:${DeviceExtras.AGENT_PORT}/apps`, { signal: AbortSignal.timeout(8000) });
+        if (r.ok) {
+          const data = await r.json() as Array<{ pkg: string; label: string }>;
+          return data.map((a) => ({ pkg: a.pkg, label: a.label || prettyAppName(a.pkg), realLabel: true }))
+            .sort((a, b) => a.label.localeCompare(b.label));
+        }
+      } catch { /* fall through */ }
+    }
+    const pkgs = await this.listUserApps(serial);
+    return pkgs.map((pkg) => ({ pkg, label: prettyAppName(pkg), realLabel: false }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }
+
+  /** Real launcher icon (PNG base64, cached) from the on-phone agent. */
+  async appIcon(serialRaw: string, pkg: string): Promise<string | null> {
+    if (!/^[A-Za-z0-9._]+$/.test(pkg)) throw new Error("invalid package name");
+    const cached = this.iconCache.get(pkg);
+    if (cached) return cached;
+    if (!await this.ensureIconAgent(serialRaw)) return null;
+    try {
+      const r = await fetch(`http://127.0.0.1:${DeviceExtras.AGENT_PORT}/icon/${pkg}`, { signal: AbortSignal.timeout(8000) });
+      if (!r.ok) return null;
+      const buf = Buffer.from(await r.arrayBuffer());
+      const b64 = buf.toString("base64");
+      this.iconCache.set(pkg, b64);
+      return b64;
+    } catch { return null; }
+  }
+
   /** Opens the app's launcher activity through Android's own intent flow
    *  (resolve-activity + am start) — the same thing tapping its icon does. */
   async openApp(serialRaw: string, pkg: string): Promise<{ opened: string }> {

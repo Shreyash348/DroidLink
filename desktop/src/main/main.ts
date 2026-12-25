@@ -242,7 +242,11 @@ function registerIpc(win: BrowserWindow) {
 
   // Apps / notifications / clipboard (Windows clipboard via Electron clipboard module)
   ipcMain.handle(IPC.appsList, async (_e, a: unknown) => extras.listUserApps(str(a, "serial")));
-  ipcMain.handle(IPC.appsDetailed, async (_e, a: unknown) => extras.listAppsDetailed(str(a, "serial")));
+  ipcMain.handle(IPC.appsDetailed, async (_e, a: unknown) => extras.listAppsReal(str(a, "serial")));
+  ipcMain.handle(IPC.appsIcon, async (_e, a: unknown) => {
+    const o = a as { serial: string; pkg: string };
+    return extras.appIcon(str(o.serial, "serial"), str(o.pkg, "pkg"));
+  });
   ipcMain.handle(IPC.appsOpen, async (_e, a: unknown) => {
     const o = a as { serial: string; pkg: string };
     return extras.openApp(str(o.serial, "serial"), str(o.pkg, "pkg"));

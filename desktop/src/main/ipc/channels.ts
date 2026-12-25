@@ -44,6 +44,7 @@ export const IPC = {
   appsList: "droidlink:apps:list",
   appsDetailed: "droidlink:apps:detailed",
   appsOpen: "droidlink:apps:open",
+  appsIcon: "droidlink:apps:icon",
   appInfo: "droidlink:apps:info",
   notificationsList: "droidlink:notifications:list",
   clipboardRead: "droidlink:clipboard:read",

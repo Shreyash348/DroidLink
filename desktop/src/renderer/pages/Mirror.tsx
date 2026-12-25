@@ -53,11 +53,15 @@ export function MirrorPage() {
   }, []);
 
   // Live frame loop: sequential screencap fetches while the page is open.
+  // Auto-pauses while scrcpy video runs — the two capture paths would
+  // otherwise compete for the encoder/USB and both get slower (lag fix).
+  const scrcpyRunning = mirrorState.running;
   useEffect(() => {
     if (!live || !serial) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
+      if (scrcpyRunning) { if (!cancelled) timer = setTimeout(tick, 1000); return; }
       try {
         const b64 = await window.droidlink?.screenFrame(serial);
         if (cancelled) return;
@@ -73,7 +77,7 @@ export function MirrorPage() {
     };
     void tick();
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [live, serial]);
+  }, [live, serial, scrcpyRunning]);
 
   const start = async () => {
     if (!serial) return;

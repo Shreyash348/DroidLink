@@ -54,7 +54,8 @@ export interface DroidLinkApi {
   connBtSettings(): Promise<{ ok: boolean }>;
   // apps / notifications / clipboard
   appsList(serial: string): Promise<string[]>;
-  appsDetailed(serial: string): Promise<Array<{ pkg: string; label: string }>>;
+  appsDetailed(serial: string): Promise<Array<{ pkg: string; label: string; realLabel: boolean }>>;
+  appsIcon(serial: string, pkg: string): Promise<string | null>;
   appsOpen(serial: string, pkg: string): Promise<{ opened: string }>;
   appInfo(serial: string, pkg: string): Promise<{ packageName: string; versionName?: string; versionCode?: number; apkPath?: string }>;
   notificationsList(serial: string): Promise<ParsedNotification[]>;
@@ -112,6 +113,7 @@ const api: DroidLinkApi = {
   connBtSettings: () => ipcRenderer.invoke(IPC.connBtSettings),
   appsList: (serial) => ipcRenderer.invoke(IPC.appsList, serial),
   appsDetailed: (serial) => ipcRenderer.invoke(IPC.appsDetailed, serial),
+  appsIcon: (serial, pkg) => ipcRenderer.invoke(IPC.appsIcon, { serial, pkg }),
   appsOpen: (serial, pkg) => ipcRenderer.invoke(IPC.appsOpen, { serial, pkg }),
   appInfo: (serial, pkg) => ipcRenderer.invoke(IPC.appInfo, { serial, pkg }),
   notificationsList: (serial) => ipcRenderer.invoke(IPC.notificationsList, serial),

@@ -98,7 +98,19 @@ export function NotificationsPage() {
   );
 }
 
-function AppTile({ label, pkg, selected, onClick }: { label: string; pkg: string; selected: boolean; onClick(): void }) {
+function AppTile({ label, pkg, serial, selected, onClick, onIcon }: {
+  label: string; pkg: string; serial?: string; selected: boolean; onClick(): void; onIcon(pkg: string, b64: string): void;
+}) {
+  const [icon, setIcon] = useState<string | null>(null);
+  useEffect(() => {
+    if (!serial) return;
+    let cancelled = false;
+    void window.droidlink?.appsIcon(serial, pkg).then((b64) => {
+      if (!cancelled && b64) { setIcon(b64); onIcon(pkg, b64); }
+    }).catch(() => undefined);
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [serial, pkg]);
   const initials = label.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
   let hash = 0;
   for (const ch of pkg) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
@@ -109,12 +121,16 @@ function AppTile({ label, pkg, selected, onClick }: { label: string; pkg: string
       style={{ background: selected ? "#182238" : "transparent", border: selected ? "1px solid #26395e" : "1px solid transparent", cursor: "pointer" }}
       onClick={onClick} title={pkg}
     >
-      <span
-        className="flex items-center justify-center font-bold text-white shadow-lg"
-        style={{ width: 52, height: 52, borderRadius: 14, fontSize: initials.length > 1 ? 19 : 24, background: `linear-gradient(135deg, hsl(${hue} 70% 52%), hsl(${(hue + 40) % 360} 75% 42%))` }}
-      >
-        {initials}
-      </span>
+      {icon ? (
+        <img src={`data:image/png;base64,${icon}`} alt={label} className="shadow-lg" style={{ width: 52, height: 52, borderRadius: 14, objectFit: "cover" }} draggable={false} />
+      ) : (
+        <span
+          className="flex items-center justify-center font-bold text-white shadow-lg"
+          style={{ width: 52, height: 52, borderRadius: 14, fontSize: initials.length > 1 ? 19 : 24, background: `linear-gradient(135deg, hsl(${hue} 70% 52%), hsl(${(hue + 40) % 360} 75% 42%))` }}
+        >
+          {initials}
+        </span>
+      )}
       <span className="text-xs font-medium leading-tight" style={{ maxWidth: 92, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{label}</span>
     </button>
   );
@@ -122,7 +138,8 @@ function AppTile({ label, pkg, selected, onClick }: { label: string; pkg: string
 
 export function AppsPage() {
   const device = useDevice();
-  const [apps, setApps] = useState<Array<{ pkg: string; label: string }>>([]);
+  const [apps, setApps] = useState<Array<{ pkg: string; label: string; realLabel?: boolean }>>([]);
+  const [icons, setIcons] = useState<Record<string, string>>({});
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<{ pkg: string; label: string } | null>(null);
   const [info, setInfo] = useState<{ versionName?: string; versionCode?: number; apkPath?: string } | null>(null);
@@ -160,8 +177,8 @@ export function AppsPage() {
     <div>
       <h1 className="text-xl font-semibold flex items-center gap-2"><Puzzle size={20} /> Applications</h1>
       <p className="text-sm mt-1" style={{ color: "var(--color-dim)" }}>
-        App-drawer style list on {device ? device.model : "—"}: icon + name first (tap an icon for details, then Open).
-        Names are derived from each app's package identity; the exact package is shown in the details panel.
+        App-drawer style list on {device ? device.model : "—"}: real launcher icons + names from the phone
+        (tap an icon for details, then Open). The exact package is shown in the details panel.
       </p>
       <div className="flex gap-2 mt-4">
         <input className="btn flex-1 max-w-sm text-left" style={{ cursor: "text" }} placeholder="Search by app name…" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -174,7 +191,8 @@ export function AppsPage() {
           {filtered.length > 0 ? (
             <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(104px,1fr))" }}>
               {filtered.map((a) => (
-                <AppTile key={a.pkg} label={a.label} pkg={a.pkg} selected={selected?.pkg === a.pkg} onClick={() => void open(a)} />
+                <AppTile key={a.pkg} label={a.label} pkg={a.pkg} serial={device?.serial} selected={selected?.pkg === a.pkg}
+                  onClick={() => void open(a)} onIcon={(pkg, b64) => setIcons((m) => (m[pkg] ? m : { ...m, [pkg]: b64 }))} />
               ))}
             </div>
           ) : (
@@ -185,9 +203,13 @@ export function AppsPage() {
           {selected ? (
             <>
               <div className="flex items-center gap-3">
-                <span className="flex items-center justify-center font-bold text-white" style={{ width: 48, height: 48, borderRadius: 12, fontSize: 19, background: "linear-gradient(135deg,var(--color-accent),var(--color-accent2))" }}>
-                  {selected.label.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("")}
-                </span>
+                {icons[selected.pkg] ? (
+                  <img src={`data:image/png;base64,${icons[selected.pkg]}`} alt={selected.label} style={{ width: 48, height: 48, borderRadius: 12, objectFit: "cover" }} draggable={false} />
+                ) : (
+                  <span className="flex items-center justify-center font-bold text-white" style={{ width: 48, height: 48, borderRadius: 12, fontSize: 19, background: "linear-gradient(135deg,var(--color-accent),var(--color-accent2))" }}>
+                    {selected.label.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("")}
+                  </span>
+                )}
                 <div className="min-w-0">
                   <div className="font-semibold">{selected.label}</div>
                   <div className="text-[11px] font-mono break-all" style={{ color: "var(--color-dim)" }}>{selected.pkg}</div>

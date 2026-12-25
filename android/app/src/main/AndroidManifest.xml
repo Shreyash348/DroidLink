@@ -2,10 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Device-management app: needs to enumerate installed apps + labels/icons
+         for the desktop Applications page (package-visibility otherwise hides them). -->
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Camera/mic are declared but only requested at runtime when the user
          enables camera/audio features. Never silently. -->
@@ -35,6 +39,14 @@
             android:name=".services.ScreenCaptureService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+
+        <!-- App label/icon agent for the desktop Applications page.
+             Exported so `adb shell am start-foreground-service` (shell user)
+             can start it; it only listens on the device's loopback. -->
+        <service
+            android:name=".services.IconService"
+            android:exported="true"
+            android:foregroundServiceType="dataSync" />
 
         <service
             android:name=".services.NotificationService"
