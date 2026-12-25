@@ -11,6 +11,8 @@ export const db = {
   users: new Map<string, User>(),
   devices: new Map<string, Device>(),
   sessions: new Map<string, Session>(),
+  /** sha256(pairingToken) -> deviceId, for phone/laptop relay auth. */
+  pairingTokens: new Map<string, string>(),
 };
 
 export function hashPassword(password: string): string {

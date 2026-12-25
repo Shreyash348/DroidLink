@@ -1,5 +1,7 @@
 import type { FastifyInstance } from "fastify";
+import { createHash } from "node:crypto";
 import { MessageEnvelope, PROTOCOL_VERSION } from "@droidlink/shared";
+import { db } from "../auth/store.js";
 
 /** WebSocket signaling for WebRTC (Phase 8 transport, Phase 1 plumbing):
  *  authenticated clients join with ?token=<jwt>; messages are validated
@@ -11,7 +13,16 @@ export async function registerSignaling(app: FastifyInstance) {
   app.get("/ws/signaling", { websocket: true }, async (socket, req) => {
     try {
       const url = new URL(req.url, "http://localhost");
-      const payload = app.jwt.verify<{ sub: string }>(url.searchParams.get("token") ?? "");
+      const rawToken = url.searchParams.get("token") ?? "";
+      let payload: { sub: string };
+      try {
+        payload = app.jwt.verify<{ sub: string }>(rawToken);
+      } catch {
+        // Pairing-token auth (phone/laptop relay): sha256(token) must match a paired device.
+        const deviceId = db.pairingTokens.get(createHash("sha256").update(rawToken).digest("hex"));
+        if (!deviceId) throw new Error("unauthorized");
+        payload = { sub: deviceId };
+      }
       const deviceId = url.searchParams.get("deviceId") ?? payload.sub;
       const peer = { id: deviceId, send: (s: string) => socket.send(s) };
       if (!peers.has(deviceId)) peers.set(deviceId, new Set());

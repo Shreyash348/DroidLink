@@ -181,6 +181,15 @@ export class DeviceExtras {
     return stdout as Buffer;
   }
 
+  /** adb forward tcp:<local> -> device tcp:<remote> (USB link to phone app). */
+  async forwardPort(serialRaw: string, local: number, remote: number): Promise<void> {
+    const serial = DeviceExtras.serial(serialRaw);
+    await this.run(["-s", serial, "forward", `tcp:${local}`, `tcp:${remote}`]);
+  }
+  async removeForward(local: number): Promise<void> {
+    await this.run(["forward", "--remove", `tcp:${local}`]).catch(() => "");
+  }
+
   /** Phone's primary Wi-Fi IP via the default route (wlan0). */
   async phoneIp(serialRaw: string): Promise<string> {
     const serial = DeviceExtras.serial(serialRaw);

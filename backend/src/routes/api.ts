@@ -65,7 +65,7 @@ export async function registerRoutes(app: FastifyInstance) {
       createdAt: new Date().toISOString(),
     };
     db.devices.set(device.id, device);
-    void tokenHash;
+    db.pairingTokens.set(tokenHash, device.id);
     reply.code(201);
     return { device: publicDevice(device), pairingToken, expiresInSeconds: 600 };
   });

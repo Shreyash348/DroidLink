@@ -35,6 +35,13 @@
 
         <!-- Screen capture foreground service: visible notification, stops
              immediately when the session ends or consent is revoked. -->
+        <!-- Pair-once laptop link: TCP server (USB forward / LAN / tether / BT-PAN)
+             + outbound internet-relay WebSocket. Token-authed. -->
+        <service
+            android:name=".services.ConnectionService"
+            android:exported="true"
+            android:foregroundServiceType="dataSync" />
+
         <service
             android:name=".services.ScreenCaptureService"
             android:exported="false"

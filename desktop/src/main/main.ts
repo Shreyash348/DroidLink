@@ -40,6 +40,7 @@ import { RemoteControl, type ControlKey, type ScreenSize } from "./adb/RemoteCon
 import { FileTransfer, type FileEntry } from "./adb/FileTransfer.js";
 import { DeviceExtras } from "./adb/DeviceExtras.js";
 import { ScrcpyProvider, type MirrorOptions } from "./streaming/ScrcpyProvider.js";
+import { PhoneLink } from "./link/PhoneLink.js";
 import { IPC } from "./ipc/channels.js";
 
 const here = dirname(fileURLToPath(import.meta.url)); // dist/main (built) or src/main via tsx
@@ -49,6 +50,7 @@ const control = new RemoteControl(adb);
 const files = new FileTransfer(adb);
 const extras = new DeviceExtras(adb);
 const mirror = new ScrcpyProvider();
+const phoneLink = new PhoneLink();
 let detector: DeviceDetector | null = null;
 
 function str(v: unknown, field: string): string {
@@ -240,6 +242,22 @@ function registerIpc(win: BrowserWindow) {
     return { ok: true };
   });
 
+  // Phone-app link (pair-once): direct TCP (USB forward/LAN/tether/BT-PAN) or internet relay
+  phoneLink.onState((s) => send(IPC.linkChanged, s));
+  ipcMain.handle(IPC.linkConnectTcp, async (_e, a: unknown) => {
+    const o = a as { ip: string; token: string; serial?: string };
+    const ip = str(o.ip, "ip");
+    if (ip === "127.0.0.1" && o.serial) await extras.forwardPort(str(o.serial, "serial"), 27184, 27184);
+    return phoneLink.connectTcp(ip, str(o.token, "token"));
+  });
+  ipcMain.handle(IPC.linkConnectRelay, async (_e, a: unknown) => {
+    const o = a as { serverUrl: string; token: string };
+    return phoneLink.connectRelay(str(o.serverUrl, "serverUrl"), str(o.token, "token"));
+  });
+  ipcMain.handle(IPC.linkDisconnect, async () => phoneLink.disconnect());
+  ipcMain.handle(IPC.linkSetStreaming, async (_e, a: unknown) => phoneLink.setStreaming(a === true));
+  ipcMain.handle(IPC.linkStatus, async () => phoneLink.status());
+
   // Apps / notifications / clipboard (Windows clipboard via Electron clipboard module)
   ipcMain.handle(IPC.appsList, async (_e, a: unknown) => extras.listUserApps(str(a, "serial")));
   ipcMain.handle(IPC.appsDetailed, async (_e, a: unknown) => extras.listAppsReal(str(a, "serial")));
@@ -277,5 +295,6 @@ app.whenReady().then(() => {
 app.on("window-all-closed", () => {
   detector?.stop();
   mirror.stop();
+  phoneLink.disconnect();
   if (process.platform !== "darwin") app.quit();
 });

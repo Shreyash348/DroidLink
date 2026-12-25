@@ -47,6 +47,12 @@ export const IPC = {
   appsIcon: "droidlink:apps:icon",
   appInfo: "droidlink:apps:info",
   notificationsList: "droidlink:notifications:list",
+  linkConnectTcp: "droidlink:link:connect-tcp",
+  linkConnectRelay: "droidlink:link:connect-relay",
+  linkDisconnect: "droidlink:link:disconnect",
+  linkSetStreaming: "droidlink:link:set-streaming",
+  linkStatus: "droidlink:link:status",
+  linkChanged: "droidlink:link:changed",
   clipboardRead: "droidlink:clipboard:read",
   clipboardWrite: "droidlink:clipboard:write",
 } as const;

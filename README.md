@@ -39,6 +39,12 @@ Connectivity modes (Connection Manager page): **USB**, **USB tethering** (rndis 
 **Wi-Fi** (adb-over-TCP + Wireless Debugging pairing), **Bluetooth PAN** (pair in Windows,
 enable Bluetooth tethering on the phone, connect to its bnep IP).
 
+**Android app = laptop-centric (same theme/settings as Windows):** pair once with a token
+(persisted on the phone), then connect over USB (adb forward), Wi-Fi/tether/BT-PAN (LAN IP),
+or the internet relay (backend). The phone app shows the **laptop's live screen** and sends
+tap/drag/key/text input back to Windows — the reverse direction of the Windows mirror page.
+No phone-settings screens; everything is laptop connection, laptop screen, and shared settings.
+
 ## Quick start
 
 Prereqs: Node 20+, JDK 17+ (Android Studio's bundled JBR works), Android SDK

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bluetooth as BtIcon, Cable, RefreshCw, Settings2, Unplug, Usb, Wifi } from "lucide-react";
+import { Bluetooth as BtIcon, Cable, RefreshCw, Settings2, Smartphone as SmartphoneIcon, Unplug, Usb, Wifi } from "lucide-react";
 import { useStore } from "../stores/devices";
 import type { PhoneInterface } from "../../preload/index.js";
 
@@ -41,6 +41,14 @@ export function ConnectionPage() {
   const [net, setNet] = useState<NetInfo | null>(null);
   const [pairAddr, setPairAddr] = useState("");
   const [pairCode, setPairCode] = useState("");
+  const [linkIp, setLinkIp] = useState("");
+  const [linkToken, setLinkToken] = useState("");
+  const [linkServer, setLinkServer] = useState("http://192.168.0.100:8787");
+  const [link, setLink] = useState<{ connected: boolean; transport: string; streaming: boolean; framesSent: number; error?: string } | null>(null);
+  useEffect(() => {
+    void window.droidlink?.linkStatus().then(setLink).catch(() => undefined);
+    return window.droidlink?.onLinkChanged(setLink);
+  }, []);
 
   const usbDevice = devices.find((d) => d.state === "device" && d.connectionType === "usb");
   const anyDevice = devices.find((d) => d.state === "device");
@@ -180,6 +188,36 @@ export function ConnectionPage() {
               )}
             </div>
           )}
+        </Card>
+
+        {/* Phone-app link (reverse direction: laptop screen/control on the phone) */}
+        <Card icon={SmartphoneIcon} title="Phone App Link (pair once)" desc="Share this laptop's screen to the DroidLink phone app and receive its touch/keyboard as mouse input — over USB, LAN/tether/BT-PAN, or internet relay"
+          badge={link?.connected ? `Connected (${link.transport})` : "Not connected"}>
+          <ol className="list-decimal ml-5 mt-3 space-y-1 text-sm" style={{ color: "#c3cedd" }}>
+            <li>On the phone's DroidLink app: open <b>Connect</b>, note the <b>pairing token</b>, tap Start listening.</li>
+            <li>Enter that token here once — it stays the same for every later connection on any transport.</li>
+          </ol>
+          <div className="flex gap-2 mt-3 flex-wrap items-center">
+            <input className="btn font-mono text-xs" style={{ cursor: "text", width: 170 }} placeholder="pairing token (from phone app)" value={linkToken} onChange={(e) => setLinkToken(e.target.value)} />
+            <input className="btn font-mono text-xs" style={{ cursor: "text", width: 160 }} placeholder="phone IP (Wi-Fi/tether/BT)" value={linkIp} onChange={(e) => setLinkIp(e.target.value)} />
+            <button className="btn" disabled={busy || !linkToken || !linkIp} onClick={() => void act(async () => { await window.droidlink?.linkConnectTcp(linkIp, linkToken); setMsg("Phone app connected over LAN/tether/BT-PAN IP."); })}>Connect by IP</button>
+            <button className="btn btn-primary" disabled={busy || !linkToken || !usbDevice} onClick={() => void act(async () => { await window.droidlink?.linkConnectTcp("127.0.0.1", linkToken, usbDevice!.serial); setMsg("Phone app connected over USB (adb forward)."); })}>Connect by USB</button>
+          </div>
+          <div className="flex gap-2 mt-2 flex-wrap items-center">
+            <input className="btn font-mono text-xs" style={{ cursor: "text", width: 240 }} placeholder="backend server URL" value={linkServer} onChange={(e) => setLinkServer(e.target.value)} />
+            <button className="btn" disabled={busy || !linkToken || !linkServer} onClick={() => void act(async () => { await window.droidlink?.linkConnectRelay(linkServer, linkToken); setMsg("Phone app connected via internet relay."); })}>Connect via Internet relay</button>
+            <button className="btn" disabled={busy || !link?.connected} onClick={() => void act(async () => { await window.droidlink?.linkDisconnect(); })}>Disconnect</button>
+          </div>
+          <div className="flex items-center gap-2 mt-3">
+            <button className="btn" disabled={busy || !link?.connected}
+              onClick={() => void act(async () => { await window.droidlink?.linkSetStreaming(!link!.streaming); })}>
+              {link?.streaming ? "Stop sharing laptop screen" : "Share laptop screen to phone"}
+            </button>
+            <span className="text-xs" style={{ color: "var(--color-dim)" }}>
+              {link?.connected ? `frames sent: ${link.framesSent}` : "connect first, then share — control from the phone works either way"}
+            </span>
+          </div>
+          {link?.error && <p className="text-xs mt-2" style={{ color: "var(--color-bad)" }}>{link.error}</p>}
         </Card>
 
         <div className="card p-5">

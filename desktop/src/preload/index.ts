@@ -4,6 +4,8 @@ import type { DeviceInfo } from "@droidlink/shared";
 import type { MirrorOptions, MirrorState } from "../main/streaming/ScrcpyProvider.js";
 import type { ControlKey, ScreenSize } from "../main/adb/RemoteControl.js";
 import type { FileEntry, TransferRecord } from "../main/adb/FileTransfer.js";
+import type { LinkState } from "../main/link/PhoneLink.js";
+export type { LinkState };
 import type { ParsedNotification, PhoneInterface } from "../main/adb/parse.js";
 
 export type { FileEntry, TransferRecord, MirrorOptions, MirrorState, ControlKey, ScreenSize, ParsedNotification, PhoneInterface };
@@ -59,6 +61,12 @@ export interface DroidLinkApi {
   appsOpen(serial: string, pkg: string): Promise<{ opened: string }>;
   appInfo(serial: string, pkg: string): Promise<{ packageName: string; versionName?: string; versionCode?: number; apkPath?: string }>;
   notificationsList(serial: string): Promise<ParsedNotification[]>;
+  linkConnectTcp(ip: string, token: string, serial?: string): Promise<LinkState>;
+  linkConnectRelay(serverUrl: string, token: string): Promise<LinkState>;
+  linkDisconnect(): Promise<void>;
+  linkSetStreaming(on: boolean): Promise<LinkState>;
+  linkStatus(): Promise<LinkState>;
+  onLinkChanged(cb: (s: LinkState) => void): () => void;
   clipboardRead(): Promise<string>;
   clipboardWrite(text: string): Promise<{ ok: boolean }>;
 }
@@ -117,6 +125,16 @@ const api: DroidLinkApi = {
   appsOpen: (serial, pkg) => ipcRenderer.invoke(IPC.appsOpen, { serial, pkg }),
   appInfo: (serial, pkg) => ipcRenderer.invoke(IPC.appInfo, { serial, pkg }),
   notificationsList: (serial) => ipcRenderer.invoke(IPC.notificationsList, serial),
+  linkConnectTcp: (ip, token, serial) => ipcRenderer.invoke(IPC.linkConnectTcp, { ip, token, serial }),
+  linkConnectRelay: (serverUrl, token) => ipcRenderer.invoke(IPC.linkConnectRelay, { serverUrl, token }),
+  linkDisconnect: () => ipcRenderer.invoke(IPC.linkDisconnect),
+  linkSetStreaming: (on) => ipcRenderer.invoke(IPC.linkSetStreaming, on),
+  linkStatus: () => ipcRenderer.invoke(IPC.linkStatus),
+  onLinkChanged: (cb) => {
+    const listener = (_e: unknown, s: LinkState) => cb(s);
+    ipcRenderer.on(IPC.linkChanged, listener as never);
+    return () => ipcRenderer.removeListener(IPC.linkChanged, listener as never);
+  },
   clipboardRead: () => ipcRenderer.invoke(IPC.clipboardRead),
   clipboardWrite: (text) => ipcRenderer.invoke(IPC.clipboardWrite, text),
 };
