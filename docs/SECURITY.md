@@ -4,7 +4,7 @@ Implemented (Phases 1–2):
 - Explicit consent gates: MediaProjection system dialog per screen session,
   notification-access and accessibility only via Android Settings screens
   opened by the user. Nothing is enabled silently.
-- Electron: `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`,
+- Electron: `contextIsolation: true`, `nodeIntegration: false` (`sandbox: false` because Electron does not support ESM preloads in sandboxed renderers — the bridge would silently never load),
   strict CSP (`default-src 'self'`), `window.open` denied except https → OS browser.
   Preload exposes only `listDevices/adbStatus/restartAdb/appVersion/pickFiles/onDevicesChanged`.
 - ADB: `execFile` with fixed argument arrays — user input never becomes a shell
