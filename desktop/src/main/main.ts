@@ -18,7 +18,11 @@ function createWindow(): BrowserWindow {
       preload: join(here, "../preload/index.js"),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true,
+      // ESM preloads are unsupported in sandboxed renderers (the bridge
+      // silently never loads). contextIsolation + nodeIntegration:false +
+      // CSP still keep the renderer unable to reach Node/IPC except via
+      // the allowlisted preload API.
+      sandbox: false,
     },
   });
   // Strict CSP: no remote code, self styles/scripts only (+ vite in dev).
@@ -33,6 +37,7 @@ function createWindow(): BrowserWindow {
     if (url.startsWith("https://")) void shell.openExternal(url);
     return { action: "deny" };
   });
+  win.setMenuBarVisibility(false);
   if (devUrl) void win.loadURL(devUrl);
   else void win.loadFile(join(here, "../renderer/index.html"));
   return win;
