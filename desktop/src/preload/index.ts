@@ -1,9 +1,16 @@
 import { contextBridge, ipcRenderer } from "electron";
 import { IPC } from "../main/ipc/channels.js";
 import type { DeviceInfo } from "@droidlink/shared";
+import type { MirrorOptions, MirrorState } from "../main/streaming/ScrcpyProvider.js";
+import type { ControlKey, ScreenSize } from "../main/adb/RemoteControl.js";
+import type { FileEntry, TransferRecord } from "../main/adb/FileTransfer.js";
+import type { ParsedNotification } from "../main/adb/parse.js";
+
+export type { FileEntry, TransferRecord, MirrorOptions, MirrorState, ControlKey, ScreenSize, ParsedNotification };
 
 /** Minimal, allowlisted preload API (contextIsolation on, nodeIntegration
- *  off in the renderer). No shell, no fs, no arbitrary IPC from the UI. */
+ *  off in the renderer). No shell, no fs, no arbitrary IPC from the UI.
+ *  Every call maps to one fixed IPC channel with a validated payload. */
 export interface DroidLinkApi {
   listDevices(): Promise<{ adb: { available: boolean; path: string | null }; devices: DeviceInfo[]; error?: string }>;
   adbStatus(): Promise<{ available: boolean; path: string | null }>;
@@ -11,6 +18,39 @@ export interface DroidLinkApi {
   appVersion(): Promise<string>;
   pickFiles(): Promise<string[]>;
   onDevicesChanged(cb: (payload: { devices: DeviceInfo[]; error?: string }) => void): () => void;
+  // mirroring
+  startMirror(serial: string, opts: MirrorOptions): Promise<MirrorState>;
+  stopMirror(): Promise<void>;
+  mirrorStatus(): Promise<MirrorState>;
+  onMirrorChanged(cb: (s: MirrorState) => void): () => void;
+  pickRecordPath(): Promise<string | null>;
+  screenshot(serial: string): Promise<{ path: string; bytes: number } | null>;
+  // remote control (ADB provider)
+  controlTap(serial: string, x: number, y: number, size?: ScreenSize): Promise<{ ok: boolean }>;
+  controlSwipe(serial: string, fromX: number, fromY: number, toX: number, toY: number, durationMs?: number, size?: ScreenSize): Promise<{ ok: boolean }>;
+  controlKey(serial: string, key: ControlKey): Promise<{ ok: boolean }>;
+  controlText(serial: string, text: string): Promise<{ ok: boolean }>;
+  // files
+  listLocal(path: string): Promise<FileEntry[]>;
+  listPhone(serial: string, path: string): Promise<FileEntry[]>;
+  phoneMkdir(serial: string, path: string): Promise<{ ok: boolean }>;
+  phoneRename(serial: string, from: string, to: string): Promise<{ ok: boolean }>;
+  phoneDelete(serial: string, path: string): Promise<{ ok: boolean }>;
+  transferDownload(serial: string, phonePath: string, localDest: string): Promise<TransferRecord>;
+  transferUpload(serial: string, localPath: string, phoneDir: string): Promise<TransferRecord>;
+  transferCancel(id: string): Promise<boolean>;
+  transferHistory(): Promise<TransferRecord[]>;
+  onTransferChanged(cb: (h: TransferRecord[]) => void): () => void;
+  // wifi
+  wifiConnect(serial: string): Promise<{ address: string }>;
+  wifiPair(address: string, code: string): Promise<{ message: string }>;
+  wifiDisconnect(address: string): Promise<{ message: string }>;
+  // apps / notifications / clipboard
+  appsList(serial: string): Promise<string[]>;
+  appInfo(serial: string, pkg: string): Promise<{ packageName: string; versionName?: string; versionCode?: number; apkPath?: string }>;
+  notificationsList(serial: string): Promise<ParsedNotification[]>;
+  clipboardRead(): Promise<string>;
+  clipboardWrite(text: string): Promise<{ ok: boolean }>;
 }
 
 const api: DroidLinkApi = {
@@ -24,6 +64,42 @@ const api: DroidLinkApi = {
     ipcRenderer.on(IPC.devicesChanged, listener as never);
     return () => ipcRenderer.removeListener(IPC.devicesChanged, listener as never);
   },
+  startMirror: (serial, opts) => ipcRenderer.invoke(IPC.mirrorStart, { serial, opts }),
+  stopMirror: () => ipcRenderer.invoke(IPC.mirrorStop),
+  mirrorStatus: () => ipcRenderer.invoke(IPC.mirrorStatus),
+  onMirrorChanged: (cb) => {
+    const listener = (_e: unknown, s: MirrorState) => cb(s);
+    ipcRenderer.on(IPC.mirrorChanged, listener as never);
+    return () => ipcRenderer.removeListener(IPC.mirrorChanged, listener as never);
+  },
+  pickRecordPath: () => ipcRenderer.invoke(IPC.mirrorRecordPick),
+  screenshot: (serial) => ipcRenderer.invoke(IPC.screenshot, serial),
+  controlTap: (serial, x, y, size) => ipcRenderer.invoke(IPC.controlTap, { serial, x, y, size }),
+  controlSwipe: (serial, fromX, fromY, toX, toY, durationMs, size) => ipcRenderer.invoke(IPC.controlSwipe, { serial, fromX, fromY, toX, toY, durationMs, size }),
+  controlKey: (serial, key) => ipcRenderer.invoke(IPC.controlKey, { serial, key }),
+  controlText: (serial, text) => ipcRenderer.invoke(IPC.controlText, { serial, text }),
+  listLocal: (path) => ipcRenderer.invoke(IPC.localList, path),
+  listPhone: (serial, path) => ipcRenderer.invoke(IPC.phoneList, { serial, path }),
+  phoneMkdir: (serial, path) => ipcRenderer.invoke(IPC.phoneMkdir, { serial, path }),
+  phoneRename: (serial, from, to) => ipcRenderer.invoke(IPC.phoneRename, { serial, from, to }),
+  phoneDelete: (serial, path) => ipcRenderer.invoke(IPC.phoneDelete, { serial, path }),
+  transferDownload: (serial, phonePath, localDest) => ipcRenderer.invoke(IPC.transferDownload, { serial, phonePath, localDest }),
+  transferUpload: (serial, localPath, phoneDir) => ipcRenderer.invoke(IPC.transferUpload, { serial, localPath, phoneDir }),
+  transferCancel: (id) => ipcRenderer.invoke(IPC.transferCancel, id),
+  transferHistory: () => ipcRenderer.invoke(IPC.transferHistory),
+  onTransferChanged: (cb) => {
+    const listener = (_e: unknown, h: TransferRecord[]) => cb(h);
+    ipcRenderer.on(IPC.transferChanged, listener as never);
+    return () => ipcRenderer.removeListener(IPC.transferChanged, listener as never);
+  },
+  wifiConnect: (serial) => ipcRenderer.invoke(IPC.wifiConnect, serial),
+  wifiPair: (address, code) => ipcRenderer.invoke(IPC.wifiPair, { address, code }),
+  wifiDisconnect: (address) => ipcRenderer.invoke(IPC.wifiDisconnect, address),
+  appsList: (serial) => ipcRenderer.invoke(IPC.appsList, serial),
+  appInfo: (serial, pkg) => ipcRenderer.invoke(IPC.appInfo, { serial, pkg }),
+  notificationsList: (serial) => ipcRenderer.invoke(IPC.notificationsList, serial),
+  clipboardRead: () => ipcRenderer.invoke(IPC.clipboardRead),
+  clipboardWrite: (text) => ipcRenderer.invoke(IPC.clipboardWrite, text),
 };
 
 contextBridge.exposeInMainWorld("droidlink", api);

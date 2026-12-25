@@ -48,3 +48,6 @@ user_settings, authentication_tokens. No recordings/files/clipboard on server.
 
 Phase 1 foundation → 2 USB detection → 3 mirroring → 4 control → 5 files →
 6 Wi-Fi → 7 device mgmt → 8 remote internet → 9 release hardening.
+**Status:** 1–7 implemented and verified on a real device (scrcpy transport for 3,
+ADB providers for 4–7); 8 signaling/auth/session backend implemented + tested,
+native Android WebRTC streaming pending; 9 = signed installers/release hardening.

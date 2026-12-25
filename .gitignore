@@ -9,4 +9,8 @@ android/app/build/
 android/local.properties
 *.apk
 *.aab
+# scrcpy is a separate GPL-3.0 binary, provisioned by desktop/scripts/get-scrcpy.ps1
+desktop/resources/scrcpy/
+*.png
+!android/**/ic_launcher.png
 .DS_Store

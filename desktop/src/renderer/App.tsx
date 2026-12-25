@@ -9,6 +9,10 @@ import { Placeholder } from "./pages/Placeholder";
 import { DeviceInfoPage } from "./pages/DeviceInfo";
 import { ConnectionPage } from "./pages/Connection";
 import { SettingsPage } from "./pages/Settings";
+import { MirrorPage } from "./pages/Mirror";
+import { ControlPage } from "./pages/Control";
+import { FilesPage } from "./pages/Files";
+import { ClipboardPage, NotificationsPage, AppsPage, HistoryPage } from "./pages/Extras";
 
 const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -25,13 +29,8 @@ const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
 ];
 
 const PHASES: Partial<Record<Page, { phase: string; description: string }>> = {
-  mirror: { phase: "Phase 3 — Screen Mirroring", description: "Real-time H.264 screen video (scrcpy transport first, then native MediaProjection + WebRTC) will appear here for the USB-connected phone." },
-  control: { phase: "Phase 4 — Remote Control", description: "Mouse/keyboard input mapped to Android touch & keys via the ADB input provider first, then the Accessibility provider when you enable it on the phone." },
-  files: { phase: "Phase 5 — File Manager", description: "Two-panel browse (laptop ↔ phone) with chunked, checksummed transfers over ADB/USB first, then Wi-Fi/WebRTC data channels." },
-  clipboard: { phase: "Phase 7 — Clipboard Sync", description: "Two-way, opt-in text clipboard sync respecting Android's background clipboard limits. Nothing is collected without your toggle." },
-  notifications: { phase: "Phase 7 — Notifications", description: "Android NotificationListenerService events mirrored here, only after you grant notification access on the phone." },
-  apps: { phase: "Phase 7 — Applications", description: "Installed-app list (name, package, version) within Android's package-visibility rules. No silent installs." },
-  history: { phase: "Phase 5 — Transfer History", description: "Every file transfer will be recorded here with size, direction and state (the server never stores your files)." },
+  // All sidebar pages are now backed by real features (Phases 3-7).
+  // This map is retained only as a fallback for future pages.
 };
 
 export default function App() {
@@ -72,8 +71,15 @@ export default function App() {
 
       <main className="flex-1 overflow-y-auto p-6" style={{ minWidth: 0 }}>
         {page === "dashboard" && <Dashboard />}
+        {page === "mirror" && <MirrorPage />}
+        {page === "control" && <ControlPage />}
+        {page === "files" && <FilesPage />}
+        {page === "clipboard" && <ClipboardPage />}
+        {page === "notifications" && <NotificationsPage />}
+        {page === "apps" && <AppsPage />}
         {page === "device" && <DeviceInfoPage />}
         {page === "connection" && <ConnectionPage />}
+        {page === "history" && <HistoryPage />}
         {page === "settings" && <SettingsPage />}
         {PHASES[page] && (() => {
           const Icon = NAV.find((n) => n.id === page)!.icon;

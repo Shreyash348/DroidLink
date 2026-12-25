@@ -1,14 +1,37 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from "electron";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { readdir, stat } from "node:fs/promises";
 import { AdbManager } from "./adb/AdbManager.js";
 import { DeviceDetector } from "./adb/DeviceDetector.js";
+import { RemoteControl, type ControlKey, type ScreenSize } from "./adb/RemoteControl.js";
+import { FileTransfer, type FileEntry } from "./adb/FileTransfer.js";
+import { DeviceExtras } from "./adb/DeviceExtras.js";
+import { ScrcpyProvider, type MirrorOptions } from "./streaming/ScrcpyProvider.js";
 import { IPC } from "./ipc/channels.js";
 
 const here = dirname(fileURLToPath(import.meta.url)); // dist/main (built) or src/main via tsx
 const devUrl = process.env.DROIDLINK_DEV_URL; // vite dev server in development
 const adb = new AdbManager();
+const control = new RemoteControl(adb);
+const files = new FileTransfer(adb);
+const extras = new DeviceExtras(adb);
+const mirror = new ScrcpyProvider();
 let detector: DeviceDetector | null = null;
+
+function str(v: unknown, field: string): string {
+  if (typeof v !== "string") throw new Error(`invalid ${field}`);
+  return v;
+}
+function num(v: unknown, field: string): number {
+  if (typeof v !== "number" || !Number.isFinite(v)) throw new Error(`invalid ${field}`);
+  return v;
+}
+function screenSize(v: unknown): ScreenSize | undefined {
+  if (v == null) return undefined;
+  const o = v as { width?: unknown; height?: unknown };
+  return { width: num(o.width, "width"), height: num(o.height, "height") };
+}
 
 function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -43,7 +66,31 @@ function createWindow(): BrowserWindow {
   return win;
 }
 
+async function listLocal(dirRaw: string): Promise<FileEntry[]> {
+  const { homedir } = await import("node:os");
+  const dir = dirRaw || homedir();
+  if (/["\n\r]/.test(dir) || dir.length > 1024) throw new Error("invalid local path");
+  const st = await stat(dir);
+  if (!st.isDirectory()) throw new Error("not a directory");
+  const names = await readdir(dir);
+  const entries: FileEntry[] = [];
+  for (const name of names) {
+    try {
+      const s = await stat(join(dir, name));
+      entries.push({
+        name, path: join(dir, name), isDir: s.isDirectory(),
+        size: s.isFile() ? s.size : undefined,
+        modified: s.mtime.toISOString().slice(0, 16).replace("T", " "),
+        kind: "local",
+      });
+    } catch { /* skip unreadable entries */ }
+  }
+  return entries.sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1));
+}
+
 function registerIpc(win: BrowserWindow) {
+  const send = (ch: string, payload: unknown) => { if (!win.isDestroyed()) win.webContents.send(ch, payload); };
+
   ipcMain.handle(IPC.devicesList, async () => adb.listDevices());
   ipcMain.handle(IPC.adbStatus, async () => adb.status());
   ipcMain.handle(IPC.appVersion, async () => app.getVersion());
@@ -51,6 +98,112 @@ function registerIpc(win: BrowserWindow) {
   ipcMain.handle(IPC.filePick, async () => {
     const r = await dialog.showOpenDialog(win, { properties: ["openFile", "multiSelections"] });
     return r.canceled ? [] : r.filePaths;
+  });
+  ipcMain.handle(IPC.mirrorRecordPick, async () => {
+    const r = await dialog.showSaveDialog(win, { defaultPath: "droidlink-recording.mp4", filters: [{ name: "MP4 video", extensions: ["mp4"] }] });
+    return r.canceled || !r.filePath ? null : r.filePath;
+  });
+  ipcMain.handle(IPC.screenshot, async (_e, a: unknown) => {
+    const serial = str(a, "serial");
+    const r = await dialog.showSaveDialog(win, { defaultPath: "droidlink-screenshot.png", filters: [{ name: "PNG image", extensions: ["png"] }] });
+    if (r.canceled || !r.filePath) return null;
+    return extras.screenshot(serial, r.filePath);
+  });
+
+  // Mirroring
+  mirror.onState((s) => send(IPC.mirrorChanged, s));
+  ipcMain.handle(IPC.mirrorStart, async (_e, a: unknown) => {
+    const o = a as { serial: string; opts: MirrorOptions };
+    const opts: MirrorOptions = {
+      maxSize: Math.min(3840, Math.max(0, num(o.opts.maxSize, "maxSize"))),
+      maxFps: Math.min(120, Math.max(0, num(o.opts.maxFps, "maxFps"))),
+      bitrateMbps: Math.min(40, Math.max(0, num(o.opts.bitrateMbps, "bitrateMbps"))),
+      recordPath: o.opts.recordPath ? str(o.opts.recordPath, "recordPath") : undefined,
+    };
+    return mirror.start(str(o.serial, "serial"), opts);
+  });
+  ipcMain.handle(IPC.mirrorStop, async () => mirror.stop());
+  ipcMain.handle(IPC.mirrorStatus, async () => mirror.status());
+
+  // Remote control
+  ipcMain.handle(IPC.controlTap, async (_e, a: unknown) => {
+    const o = a as { serial: string; x: number; y: number; size?: unknown };
+    await control.tap(str(o.serial, "serial"), num(o.x, "x"), num(o.y, "y"), screenSize(o.size));
+    return { ok: true };
+  });
+  ipcMain.handle(IPC.controlSwipe, async (_e, a: unknown) => {
+    const o = a as { serial: string; fromX: number; fromY: number; toX: number; toY: number; durationMs?: number; size?: unknown };
+    await control.swipe(str(o.serial, "serial"), num(o.fromX, "fromX"), num(o.fromY, "fromY"), num(o.toX, "toX"), num(o.toY, "toY"), o.durationMs != null ? num(o.durationMs, "durationMs") : 300, screenSize(o.size));
+    return { ok: true };
+  });
+  ipcMain.handle(IPC.controlKey, async (_e, a: unknown) => {
+    const o = a as { serial: string; key: ControlKey };
+    await control.key(str(o.serial, "serial"), str(o.key, "key") as ControlKey);
+    return { ok: true };
+  });
+  ipcMain.handle(IPC.controlText, async (_e, a: unknown) => {
+    const o = a as { serial: string; text: string };
+    await control.typeText(str(o.serial, "serial"), str(o.text, "text"));
+    return { ok: true };
+  });
+
+  // Files
+  ipcMain.handle(IPC.localList, async (_e, a: unknown) => listLocal(str(a, "path")));
+  ipcMain.handle(IPC.phoneList, async (_e, a: unknown) => {
+    const o = a as { serial: string; path: string };
+    return files.listPhone(str(o.serial, "serial"), str(o.path, "path"));
+  });
+  ipcMain.handle(IPC.phoneMkdir, async (_e, a: unknown) => {
+    const o = a as { serial: string; path: string };
+    await files.phoneMkdir(str(o.serial, "serial"), str(o.path, "path"));
+    return { ok: true };
+  });
+  ipcMain.handle(IPC.phoneRename, async (_e, a: unknown) => {
+    const o = a as { serial: string; from: string; to: string };
+    await files.phoneRename(str(o.serial, "serial"), str(o.from, "from"), str(o.to, "to"));
+    return { ok: true };
+  });
+  ipcMain.handle(IPC.phoneDelete, async (_e, a: unknown) => {
+    const o = a as { serial: string; path: string };
+    await files.phoneDelete(str(o.serial, "serial"), str(o.path, "path"));
+    return { ok: true };
+  });
+  ipcMain.handle(IPC.transferDownload, async (_e, a: unknown) => {
+    const o = a as { serial: string; phonePath: string; localDest: string };
+    const rec = await files.download(str(o.serial, "serial"), str(o.phonePath, "phonePath"), str(o.localDest, "localDest"));
+    send(IPC.transferChanged, files.getHistory());
+    return rec;
+  });
+  ipcMain.handle(IPC.transferUpload, async (_e, a: unknown) => {
+    const o = a as { serial: string; localPath: string; phoneDir: string };
+    const rec = await files.upload(str(o.serial, "serial"), str(o.localPath, "localPath"), str(o.phoneDir, "phoneDir"));
+    send(IPC.transferChanged, files.getHistory());
+    return rec;
+  });
+  ipcMain.handle(IPC.transferCancel, async (_e, a: unknown) => files.cancel(str(a, "id")));
+  ipcMain.handle(IPC.transferHistory, async () => files.getHistory());
+
+  // Wi-Fi
+  ipcMain.handle(IPC.wifiConnect, async (_e, a: unknown) => extras.connectWifi(str(a, "serial")));
+  ipcMain.handle(IPC.wifiPair, async (_e, a: unknown) => {
+    const o = a as { address: string; code: string };
+    return { message: await extras.pairWifi(str(o.address, "address"), str(o.code, "code")) };
+  });
+  ipcMain.handle(IPC.wifiDisconnect, async (_e, a: unknown) => ({ message: await extras.disconnectWifi(str(a, "address")) }));
+
+  // Apps / notifications / clipboard (Windows clipboard via Electron clipboard module)
+  ipcMain.handle(IPC.appsList, async (_e, a: unknown) => extras.listUserApps(str(a, "serial")));
+  ipcMain.handle(IPC.appInfo, async (_e, a: unknown) => {
+    const o = a as { serial: string; pkg: string };
+    return extras.appInfo(str(o.serial, "serial"), str(o.pkg, "pkg"));
+  });
+  ipcMain.handle(IPC.notificationsList, async (_e, a: unknown) => extras.listNotifications(str(a, "serial")));
+  ipcMain.handle(IPC.clipboardRead, async () => clipboard.readText());
+  ipcMain.handle(IPC.clipboardWrite, async (_e, a: unknown) => {
+    const text = str(a, "text");
+    if (text.length > 500_000) throw new Error("clipboard text too long");
+    clipboard.writeText(text);
+    return { ok: true };
   });
 }
 
@@ -65,5 +218,6 @@ app.whenReady().then(() => {
 });
 app.on("window-all-closed", () => {
   detector?.stop();
+  mirror.stop();
   if (process.platform !== "darwin") app.quit();
 });

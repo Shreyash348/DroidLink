@@ -1,0 +1,101 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { writeFile } from "node:fs/promises";
+import { AdbManager } from "./AdbManager.js";
+import { parsePackages, parseNotifications, type ParsedNotification } from "./parse.js";
+
+const execFileAsync = promisify(execFile);
+
+/** Phase 6/7 device extras over ADB: installed apps, active notifications,
+ *  screenshots, and Wi-Fi (adb over TCP) connect/pair. All commands are
+ *  execFile arg arrays; identifiers are validated before use. */
+export class DeviceExtras {
+  constructor(private adb: AdbManager) {}
+  private adbPath(): string { return this.adb.findAdb() ?? "adb"; }
+  private static serial(s: string): string {
+    if (!/^[A-Za-z0-9._:\-]+$/.test(s) || s.length > 256) throw new Error("invalid device serial");
+    return s;
+  }
+  private run(args: string[], timeoutMs = 30_000, maxBuffer = 8_000_000): Promise<string> {
+    return execFileAsync(this.adbPath(), args, { timeout: timeoutMs, windowsHide: true, maxBuffer }).then((r) => r.stdout);
+  }
+
+  async listUserApps(serialRaw: string): Promise<string[]> {
+    const serial = DeviceExtras.serial(serialRaw);
+    const out = await this.run(["-s", serial, "shell", "pm", "list", "packages", "-3"]);
+    return parsePackages(out).sort();
+  }
+
+  async appInfo(serialRaw: string, pkg: string): Promise<{ packageName: string; versionName?: string; versionCode?: number; apkPath?: string }> {
+    const serial = DeviceExtras.serial(serialRaw);
+    if (!/^[A-Za-z0-9._]+$/.test(pkg)) throw new Error("invalid package name");
+    const out = await this.run(["-s", serial, "shell", "dumpsys", "package", pkg]);
+    const versionName = /versionName=(\S+)/.exec(out)?.[1];
+    const versionCodeRaw = /versionCode=(\d+)/.exec(out)?.[1];
+    const apkPath = /codePath=(\S+)/.exec(out)?.[1];
+    return { packageName: pkg, versionName, versionCode: versionCodeRaw ? parseInt(versionCodeRaw, 10) : undefined, apkPath };
+  }
+
+  async listNotifications(serialRaw: string): Promise<ParsedNotification[]> {
+    const serial = DeviceExtras.serial(serialRaw);
+    const out = await this.run(["-s", serial, "shell", "dumpsys", "notification", "--noredact"], 30_000, 16_000_000);
+    // de-duplicate identical pkg+title+text (grouped/shadow records repeat)
+    const seen = new Set<string>();
+    return parseNotifications(out).filter((n) => {
+      const k = `${n.pkg}|${n.title}|${n.text}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }
+
+  /** Saves a PNG screenshot of the phone screen to a Windows path chosen
+   *  by the user (save dialog in main). Captured at the device via screencap,
+   *  streamed back as binary through exec-out. */
+  async screenshot(serialRaw: string, destPath: string): Promise<{ path: string; bytes: number }> {
+    const serial = DeviceExtras.serial(serialRaw);
+    if (!/\.png$/i.test(destPath) || /["\n\r]/.test(destPath)) throw new Error("destination must be a .png path");
+    const { stdout } = await execFileAsync(this.adbPath(), ["-s", serial, "exec-out", "screencap", "-p"], {
+      timeout: 30_000, windowsHide: true, maxBuffer: 64_000_000, encoding: "buffer",
+    });
+    await writeFile(destPath, stdout as Buffer);
+    return { path: destPath, bytes: (stdout as Buffer).length };
+  }
+
+  /** Phone's primary Wi-Fi IP via the default route (wlan0). */
+  async phoneIp(serialRaw: string): Promise<string> {
+    const serial = DeviceExtras.serial(serialRaw);
+    const out = await this.run(["-s", serial, "shell", "ip", "route", "get", "8.8.8.8"]);
+    const src = /src\s+(\d+\.\d+\.\d+\.\d+)/.exec(out)?.[1];
+    if (!src) throw new Error("could not determine phone Wi-Fi IP (is Wi-Fi on?)");
+    return src;
+  }
+
+  /** Switches the USB-connected device to adb-over-TCP and connects to it
+   *  over Wi-Fi. Binds on the phone's LAN only — never exposed publicly. */
+  async connectWifi(serialRaw: string): Promise<{ address: string }> {
+    const serial = DeviceExtras.serial(serialRaw);
+    const ip = await this.phoneIp(serial);
+    await this.run(["-s", serial, "tcpip", "5555"]);
+    await new Promise((r) => setTimeout(r, 1200));
+    const out = await this.run(["connect", `${ip}:5555`]);
+    if (!/connected/i.test(out))
+      throw new Error(`adb connect: ${out.trim()} — check the phone for an "Allow USB debugging" prompt and tap Allow (tick "Always allow"), then try again.`);
+    return { address: `${ip}:5555` };
+  }
+
+  /** Wireless Debugging pairing (phone shows IP:pairing-port + 6-digit code
+   *  under Developer options → Wireless debugging → Pair device with code). */
+  async pairWifi(pairAddress: string, code: string): Promise<string> {
+    if (!/^\d{1,3}(\.\d{1,3}){3}:\d+$/.test(pairAddress)) throw new Error("invalid pairing address (expected IP:port)");
+    if (!/^\d{6}$/.test(code)) throw new Error("pairing code must be 6 digits");
+    const out = await this.run(["pair", pairAddress, code]);
+    return out.trim();
+  }
+
+  async disconnectWifi(address: string): Promise<string> {
+    if (!/^[A-Za-z0-9._:\-]+$/.test(address)) throw new Error("invalid address");
+    const out = await this.run(["disconnect", address]);
+    return out.trim();
+  }
+}

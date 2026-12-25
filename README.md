@@ -5,10 +5,16 @@ Independent Android → Windows remote-access & device-management platform
 and device info) over USB, Wi-Fi and the internet. Inspired by AirDroid,
 AnyDesk, scrcpy and Chrome Remote Desktop — own identity, protocol and code.
 
-> **Status: Phase 1 (foundation) + Phase 2 (USB/ADB detection) — working.**
-> Later phases (mirroring, control, files, Wi-Fi, remote/WebRTC) are stubbed
-> honestly in the UI as labelled placeholders until their phase lands.
-> No screen/clipboard/notification content leaves the phone in this build.
+> **Status: Phases 1–7 working against a real phone; Phase 8 transport plumbing done.**
+> - **Mirror (3):** real-time H.264 via the scrcpy transport engine (separate GPL-3.0 binary,
+>   `desktop/scripts/get-scrcpy.ps1`) + screenshot/recording options. Native MediaProjection/WebRTC still to come.
+> - **Control (4):** ADB input provider — normalised tap/swipe pad, D-pad, keys, typed text.
+> - **Files (5):** two-panel manager over ADB (browse/mkdir/rename/delete, upload/download + history).
+> - **Wi-Fi (6):** one-click adb-over-TCP connect + Wireless Debugging pairing by code.
+> - **Device mgmt (7):** battery/storage/info, installed apps + versions, on-demand notifications,
+>   Windows clipboard read/write + type-to-phone (phone→PC clipboard is blocked by ColorOS; arrives via the Android-app channel).
+> - **Remote (8):** backend auth/devices/sessions + JWT signaling relay are tested; native Android WebRTC streaming is the remaining step.
+> Verified live on an OPPO CPH2495 (Android 15): see `scripts/verify-phone.mjs`.
 
 ## Layout
 

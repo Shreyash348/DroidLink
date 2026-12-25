@@ -43,6 +43,48 @@ export function parseStorage(out: string): { totalBytes?: number; freeBytes?: nu
   return {};
 }
 
+/** Parses toybox `ls -la` lines (ColourOS/AOSP):
+ *  -rw-rw---- 1 media_rw media_rw 628702 2026-12-03 07:44 name with spaces.mp4 */
+export function parseLsLa(out: string, basePath: string): Array<{ name: string; path: string; isDir: boolean; size?: number; modified?: string }> {
+  const entries: Array<{ name: string; path: string; isDir: boolean; size?: number; modified?: string }> = [];
+  for (const line of out.split(/\r?\n/)) {
+    if (!line || line.startsWith("total ")) continue;
+    const m = /^([dl\-])([rwx\-]{9})\s+\d+\s+\S+\s+\S+\s+(\d+)\s+(\d{4}-\d{2}-\d{2})\s+(\d{2}:\d{2})\s+(.+)$/.exec(line.trim());
+    if (!m) continue;
+    const name = m[6]!.trim();
+    entries.push({
+      name,
+      path: basePath.endsWith("/") ? basePath + name : `${basePath}/${name}`,
+      isDir: m[1] === "d",
+      size: m[1] === "-" ? parseInt(m[3]!, 10) : undefined,
+      modified: `${m[4]} ${m[5]}`,
+    });
+  }
+  return entries;
+}
+
+export function parsePackages(out: string): string[] {
+  return out.split(/\r?\n/).map((l) => l.trim().replace(/^package:/, "")).filter(Boolean);
+}
+
+export interface ParsedNotification { pkg: string; title: string; text: string; ticker?: string }
+
+/** Parses `dumpsys notification --noredact` NotificationRecord blocks.
+ *  Only text the OS exposes to the shell user is returned; sensitive
+ *  content redaction by Android is respected (we never bypass it). */
+export function parseNotifications(out: string): ParsedNotification[] {
+  const results: ParsedNotification[] = [];
+  const blocks = out.split("NotificationRecord(").slice(1);
+  for (const block of blocks) {
+    const pkg = /pkg=([A-Za-z0-9._]+)/.exec(block)?.[1] ?? "unknown";
+    const title = /android\.title=String \(([^)]*)\)/.exec(block)?.[1] ?? "";
+    const text = /android\.text=String \(([^)]*)\)/.exec(block)?.[1] ?? "";
+    const ticker = /tickerText=([^\n]+)/.exec(block)?.[1]?.trim();
+    if (title || text || ticker) results.push({ pkg, title: title || ticker || "", text, ticker: ticker || undefined });
+  }
+  return results;
+}
+
 export function parseSizeDump(out: string): { width?: number; height?: number } {
   const m = /Override size:\s*(\d+)x(\d+)/.exec(out) ?? /Physical size:\s*(\d+)x(\d+)/.exec(out);
   return m ? { width: parseInt(m[1], 10), height: parseInt(m[2], 10) } : {};
