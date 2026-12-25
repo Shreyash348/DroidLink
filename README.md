@@ -28,6 +28,17 @@ AnyDesk, scrcpy and Chrome Remote Desktop — own identity, protocol and code.
 | `docs/` | Architecture, protocol, security, setup & troubleshooting |
 | `scripts/` | Dev/smoke helpers |
 
+## Release files (single-file builds)
+
+| File | What |
+|---|---|
+| `release/DroidLink.exe` | Portable Windows app (115 MB): Electron UI + all components + bundled scrcpy. No install needed — double-click and run. Build: `npm run pack:win` in `desktop/` (needs `desktop/resources/scrcpy` from `scripts/get-scrcpy.ps1`) |
+| `release/DroidLink.apk` | Android app (60 MB debug APK with all components: dashboard, pairing, permissions, services). Build: `cd android && .\gradlew.bat assembleDebug` |
+
+Connectivity modes (Connection Manager page): **USB**, **USB tethering** (rndis IP),
+**Wi-Fi** (adb-over-TCP + Wireless Debugging pairing), **Bluetooth PAN** (pair in Windows,
+enable Bluetooth tethering on the phone, connect to its bnep IP).
+
 ## Quick start
 
 Prereqs: Node 20+, JDK 17+ (Android Studio's bundled JBR works), Android SDK

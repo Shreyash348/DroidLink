@@ -1,82 +1,140 @@
-import { useState } from "react";
-import { Cable, RefreshCw, Unplug, Wifi } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Bluetooth as BtIcon, Cable, RefreshCw, Settings2, Unplug, Usb, Wifi } from "lucide-react";
 import { useStore } from "../stores/devices";
+import type { PhoneInterface } from "../../preload/index.js";
+
+type BtStatus = { devices: Array<{ name: string; status: string }> };
+type NetInfo = { adapters: Array<{ name: string; description: string }>; ips: Array<{ alias: string; ip: string }> };
+
+function Card({ icon: Icon, title, desc, badge, children }: {
+  icon: typeof Cable; title: string; desc: string; badge?: string; children?: React.ReactNode;
+}) {
+  return (
+    <div className="card p-5">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Icon size={20} style={{ color: "var(--color-accent)" }} />
+          <div>
+            <div className="font-medium">{title}</div>
+            <div className="text-xs" style={{ color: "var(--color-dim)" }}>{desc}</div>
+          </div>
+        </div>
+        {badge && (
+          <span className="flex items-center gap-1.5 text-xs shrink-0">
+            <span className="dot" style={{ background: badge === "Connected" ? "var(--color-ok)" : "var(--color-dim)" }} />
+            {badge}
+          </span>
+        )}
+      </div>
+      {children}
+    </div>
+  );
+}
 
 export function ConnectionPage() {
   const { devices, adb, refresh } = useStore();
-  const [wifiAddr, setWifiAddr] = useState<string | null>(null);
-  const [pairAddr, setPairAddr] = useState("");
-  const [pairCode, setPairCode] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [ifs, setIfs] = useState<PhoneInterface[]>([]);
+  const [bt, setBt] = useState<BtStatus | null>(null);
+  const [net, setNet] = useState<NetInfo | null>(null);
+  const [pairAddr, setPairAddr] = useState("");
+  const [pairCode, setPairCode] = useState("");
+
   const usbDevice = devices.find((d) => d.state === "device" && d.connectionType === "usb");
   const anyDevice = devices.find((d) => d.state === "device");
+  const byKind = (k: PhoneInterface["kind"]) => ifs.find((i) => i.kind === k);
+  const wifiConnected = devices.some((d) => d.state === "device" && d.connectionType === "wifi");
 
   const act = async (fn: () => Promise<void>) => {
     setBusy(true); setErr(null); setMsg(null);
     try { await fn(); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); void refresh(); }
   };
+  const loadIfaces = async () => {
+    if (!anyDevice) return;
+    try { setIfs(await window.droidlink?.connPhoneIps(anyDevice.serial) ?? []); }
+    catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+  };
+  const loadBtNet = async () => {
+    try {
+      const [b, n] = await Promise.all([window.droidlink?.connBtStatus(), window.droidlink?.connNetInfo()]);
+      if (b) setBt(b);
+      if (n) setNet(n);
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+  };
+  useEffect(() => { void loadIfaces(); void loadBtNet(); /* eslint-disable-next-line */ }, [anyDevice?.serial]);
+  useEffect(() => { if (anyDevice && ifs.length === 0) void loadIfaces(); /* eslint-disable-next-line */ }, [anyDevice?.serial]);
+
+  const connectVia = (iface: PhoneInterface, label: string) => () => void act(async () => {
+    const serial = usbDevice?.serial ?? anyDevice?.serial;
+    if (!serial) throw new Error("no device to enable adb-TCP on (connect USB once first, or dial the mode from an existing Wi-Fi session)");
+    const r = await window.droidlink?.connConnectTcp(serial, iface.ip);
+    if (!r) throw new Error("bridge unavailable");
+    setMsg(`Connected via ${label} at ${r.address} — mirroring/files/control now run over ${label}.`);
+  });
+
+  const rndisAdapter = net?.adapters.find((a) => /Remote NDIS|RNDIS/i.test(a.description));
+  const btIf = byKind("bluetooth");
 
   return (
     <div>
       <h1 className="text-xl font-semibold">Connection Manager</h1>
+      <p className="text-sm mt-1" style={{ color: "var(--color-dim)" }}>
+        Four transports, one session: USB, USB tethering, Wi-Fi and Bluetooth. Tethering/wi-fi/BT all carry the same
+        authenticated adb-over-TCP session — only the phone's IP/interface differs. LAN/PAN only, never public internet.
+      </p>
       <div className="grid gap-4 mt-5 max-w-3xl">
-        <div className="card p-5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <Cable size={20} style={{ color: "var(--color-accent)" }} />
-              <div>
-                <div className="font-medium">USB via ADB</div>
-                <div className="text-xs font-mono" style={{ color: "var(--color-dim)" }}>{adb.path ?? "adb not found"}</div>
-              </div>
-            </div>
-            <span className="flex items-center gap-1.5 text-xs">
-              <span className="dot" style={{ background: adb.available ? "var(--color-ok)" : "var(--color-bad)" }} />
-              {adb.available ? "Available" : "Not found"}
-            </span>
-          </div>
+        {/* USB */}
+        <Card icon={Usb} title="USB (ADB)" desc={adb.path ?? "adb not found"}
+          badge={usbDevice ? "Connected" : devices.length ? "Detected" : "Not connected"}>
           <p className="text-sm mt-3" style={{ color: "var(--color-dim)" }}>
             {devices.length === 0
-              ? "No devices on this transport yet. Plug in your phone with USB debugging enabled."
+              ? "No devices yet. Plug in a USB data cable with USB debugging enabled and tap Allow on the phone."
               : devices.map((d) => `${d.model} — ${d.state} (${d.connectionType})`).join(" · ")}
           </p>
-          <button className="btn mt-3" onClick={() => void act(async () => { await window.droidlink?.restartAdb(); })}><RefreshCw size={14} /> Restart ADB server</button>
-        </div>
+          <button className="btn mt-3" disabled={busy} onClick={() => void act(async () => { await window.droidlink?.restartAdb(); })}><RefreshCw size={14} /> Restart ADB server</button>
+        </Card>
 
-        <div className="card p-5">
-          <div className="flex items-center gap-3">
-            <Wifi size={20} style={{ color: "var(--color-accent)" }} />
-            <div>
-              <div className="font-medium">Wi-Fi (ADB over TCP)</div>
-              <div className="text-xs" style={{ color: "var(--color-dim)" }}>
-                One-click: switches the USB-connected phone to adb-over-TCP on your LAN, then connects without the cable.
-                (LAN only — this is never exposed to the public internet.)
-              </div>
-            </div>
-          </div>
+        {/* USB tethering */}
+        <Card icon={Cable} title="USB Tethering (rndis)" desc="Phone shares network over the USB cable; DroidLink connects to its tether IP"
+          badge={byKind("usb-tether") ? "Tether active" : "Off"}>
+          {byKind("usb-tether") ? (
+            <>
+              <p className="text-sm mt-3 font-mono text-xs" style={{ color: "var(--color-dim)" }}>
+                Phone {byKind("usb-tether")!.iface} = {byKind("usb-tether")!.ip}
+                {rndisAdapter ? ` · Windows adapter “${rndisAdapter.name}” up` : ""}
+              </p>
+              <button className="btn btn-primary mt-3" disabled={busy || !anyDevice} onClick={connectVia(byKind("usb-tether")!, "USB tethering")}>
+                Connect over USB-tether IP
+              </button>
+            </>
+          ) : (
+            <p className="text-sm mt-3" style={{ color: "var(--color-dim)" }}>
+              Turn on <b>USB tethering</b> on the phone (Settings → Portable hotspot → USB tethering), keep USB debugging on, then press Refresh interfaces.
+            </p>
+          )}
+          <button className="btn mt-3 ml-2" disabled={!anyDevice || busy} onClick={() => void loadIfaces()}><RefreshCw size={13} /> Refresh interfaces</button>
+        </Card>
+
+        {/* Wi-Fi */}
+        <Card icon={Wifi} title="Wi-Fi (adb over TCP)" desc="One-click: switch adbd to TCP on the LAN, then connect cable-free"
+          badge={wifiConnected ? "Connected" : byKind("wifi") ? "Wi-Fi seen" : "Off"}>
           <div className="flex gap-2 mt-3 flex-wrap items-center">
-            <button className="btn btn-primary" disabled={!usbDevice || busy}
+            <button className="btn btn-primary" disabled={!byKind("wifi") || busy} onClick={byKind("wifi") ? connectVia(byKind("wifi")!, "Wi-Fi") : undefined}>
+              Connect over Wi-Fi{byKind("wifi") ? ` (${byKind("wifi")!.ip})` : ""}
+            </button>
+            <button className="btn" disabled={busy || !wifiConnected}
               onClick={() => void act(async () => {
-                const r = await window.droidlink?.wifiConnect(usbDevice!.serial);
-                if (!r) throw new Error("bridge unavailable");
-                setWifiAddr(r.address);
-                setMsg(`Connected over Wi-Fi at ${r.address}. You can unplug USB now — mirroring/files/control keep working.`);
-              })}>Connect over Wi-Fi</button>
-            <button className="btn" disabled={!wifiAddr || busy}
-              onClick={() => void act(async () => {
-                const r = await window.droidlink?.wifiDisconnect(wifiAddr!);
-                if (!r) throw new Error("bridge unavailable");
-                setMsg(r.message); setWifiAddr(null);
+                const addr = devices.find((d) => d.connectionType === "wifi")?.serial;
+                if (addr) setMsg(await (await window.droidlink?.wifiDisconnect(addr))?.message ?? "");
               })}><Unplug size={13} /> Disconnect Wi-Fi</button>
           </div>
-          {wifiAddr && <p className="text-xs mt-2 font-mono" style={{ color: "var(--color-ok)" }}>{wifiAddr}</p>}
-
-          <div className="mt-5" style={{ borderTop: "1px solid var(--color-line)", paddingTop: 14 }}>
+          <div className="mt-4" style={{ borderTop: "1px solid var(--color-line)", paddingTop: 12 }}>
             <div className="text-sm font-medium">Pair a new device (Wireless debugging)</div>
             <p className="text-xs mt-1" style={{ color: "var(--color-dim)" }}>
-              On the phone: Developer options → Wireless debugging → “Pair device with code” shows an IP:port and 6-digit code. Enter them here:
+              Phone: Developer options → Wireless debugging → “Pair device with code” shows IP:port + 6-digit code.
             </p>
             <div className="flex gap-2 mt-2 flex-wrap">
               <input className="btn font-mono text-xs" style={{ cursor: "text" }} placeholder="192.168.0.100:37123" value={pairAddr} onChange={(e) => setPairAddr(e.target.value)} />
@@ -88,16 +146,47 @@ export function ConnectionPage() {
                   setMsg(`Pairing result: ${r.message}`);
                 })}>Pair</button>
             </div>
-            {anyDevice?.connectionType === "wifi" && <p className="text-xs mt-2" style={{ color: "var(--color-ok)" }}>A device is currently connected over Wi-Fi. ✓</p>}
           </div>
-        </div>
+        </Card>
+
+        {/* Bluetooth */}
+        <Card icon={BtIcon} title="Bluetooth (PAN tethering)" desc="Phone shares network over Bluetooth PAN; DroidLink connects to its bnep IP"
+          badge={btIf ? "PAN active" : bt ? "Bluetooth seen" : undefined}>
+          <ol className="list-decimal ml-5 mt-3 space-y-1 text-sm" style={{ color: "#c3cedd" }}>
+            <li>Open Bluetooth settings and pair this laptop with the phone (if not paired yet).</li>
+            <li>On the phone, turn on <b>Bluetooth tethering</b> (Portable hotspot settings).</li>
+            <li>Press <b>Refresh</b> — the phone's <span className="font-mono text-xs">bnep0</span> IP appears here, then connect.</li>
+          </ol>
+          <div className="flex gap-2 mt-3 flex-wrap">
+            <button className="btn" disabled={busy} onClick={() => void act(async () => { await window.droidlink?.connBtSettings(); })}><Settings2 size={13} /> Open Bluetooth settings</button>
+            <button className="btn" disabled={busy} onClick={() => void Promise.all([loadBtNet(), loadIfaces()])}><RefreshCw size={13} /> Refresh</button>
+            {btIf && (
+              <button className="btn btn-primary" disabled={busy || !anyDevice} onClick={connectVia(btIf, "Bluetooth PAN")}>
+                Connect over Bluetooth ({btIf.ip})
+              </button>
+            )}
+          </div>
+          {bt && (
+            <div className="text-xs mt-3 space-y-1" style={{ color: "var(--color-dim)" }}>
+              {bt.devices.length === 0
+                ? "No Bluetooth devices reported by Windows (radio may be off — check the settings above)."
+                : bt.devices.slice(0, 8).map((d) => (
+                    <div key={d.name} className="flex justify-between"><span>{d.name}</span><span>{d.status}</span></div>
+                  ))}
+              {net && net.ips.length > 0 && (
+                <div className="pt-1 font-mono text-[11px]">
+                  {net.ips.map((i) => `${i.alias} = ${i.ip}`).join(" · ")}
+                </div>
+              )}
+            </div>
+          )}
+        </Card>
 
         <div className="card p-5">
           <div className="font-medium">Remote (Internet)</div>
           <div className="text-xs mt-1" style={{ color: "var(--color-dim)" }}>
-            Signaling backend is live (`/ws/signaling`, JWT-authenticated, protocol-validated) with STUN/TURN config in
-            docker-compose. Native Android WebRTC streaming (so mirroring works across networks without ADB/scrcpy)
-            is the remaining Phase 8 step — the transport plumbing and protocol are in place and tested.
+            Signaling backend is live (/ws/signaling, JWT-authenticated, protocol-validated) with STUN/TURN config in
+            docker-compose. Native Android WebRTC streaming (mirroring across networks without ADB/scrcpy) is the remaining Phase 8 step.
           </div>
         </div>
 

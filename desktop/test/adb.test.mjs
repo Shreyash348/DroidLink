@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseDevicesOutput, parseBattery, parseStorage, parseSizeDump, parseLsLa, parsePackages, parseNotifications } from "../dist/main/adb/parse.js";
+import { parseDevicesOutput, parseBattery, parseStorage, parseSizeDump, parseLsLa, parsePackages, parseNotifications, parseIpAddr } from "../dist/main/adb/parse.js";
 
 test("parseDevicesOutput handles authorized + unauthorized", () => {
   const out = "List of devices attached\nR58M30ABCDE\tdevice usb:1-2 product:redfin model:Pixel_5 device:redfin transport_id:1\nRZ8A123\tunauthorized usb:1-3\n\n";
@@ -41,6 +41,16 @@ test("parsePackages + parseNotifications", () => {
   assert.equal(n[0].pkg, "com.example.app");
   assert.equal(n[0].title, "My Title");
   assert.equal(n[0].text, "Body text");
+});
+
+test("parseIpAddr classifies wifi / usb-tether / bluetooth interfaces", () => {
+  const out = "1: lo: <LOOPBACK> mtu 65536\n    inet 127.0.0.1/8 scope host lo\n37: wlan0: <BROADCAST,UP> mtu 1500\n    inet 192.168.0.228/24 brd 192.168.0.255 scope global wlan0\n55: rndis0: <BROADCAST,UP> mtu 1500\n    inet 10.65.3.150/24 brd 10.65.3.255 scope global rndis0\n60: bnep0: <BROADCAST,UP> mtu 1500\n    inet 192.168.44.245/24 scope global bnep0\n";
+  const ifs = parseIpAddr(out);
+  assert.equal(ifs.length, 3);
+  assert.equal(ifs[0].kind, "wifi");
+  assert.equal(ifs[1].kind, "usb-tether");
+  assert.equal(ifs[1].ip, "10.65.3.150");
+  assert.equal(ifs[2].kind, "bluetooth");
 });
 
 test("parseSizeDump prefers Override size", () => {

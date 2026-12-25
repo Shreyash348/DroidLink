@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { writeFile } from "node:fs/promises";
 import { AdbManager } from "./AdbManager.js";
-import { parsePackages, parseNotifications, type ParsedNotification } from "./parse.js";
+import { parsePackages, parseNotifications, parseIpAddr, type ParsedNotification, type PhoneInterface } from "./parse.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -60,6 +60,29 @@ export class DeviceExtras {
     });
     await writeFile(destPath, stdout as Buffer);
     return { path: destPath, bytes: (stdout as Buffer).length };
+  }
+
+  /** All phone IPv4 interfaces (Wi-Fi / USB-tether rndis0 / Bluetooth bnep0). */
+  async listPhoneIps(serialRaw: string): Promise<PhoneInterface[]> {
+    const serial = DeviceExtras.serial(serialRaw);
+    const out = await this.run(["-s", serial, "shell", "ip", "-4", "addr", "show"]);
+    return parseIpAddr(out);
+  }
+
+  /** Switch adbd to TCP mode on this device, then connect to ip:5555.
+   *  Used for Wi-Fi, USB-tethering and Bluetooth-PAN transports alike —
+   *  the IP differs, the mechanism is adb-over-TCP on a trusted LAN/PAN.
+   *  The phone may show an "Allow USB debugging" prompt for the new
+   *  transport; the error message tells the user exactly that. */
+  async connectTcp(serialRaw: string, ip: string): Promise<{ address: string }> {
+    const serial = DeviceExtras.serial(serialRaw);
+    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) throw new Error("invalid IP address");
+    await this.run(["-s", serial, "tcpip", "5555"]);
+    await new Promise((r) => setTimeout(r, 1200));
+    const out = await this.run(["connect", `${ip}:5555`]);
+    if (!/connected/i.test(out))
+      throw new Error(`adb connect to ${ip}:5555: ${out.trim()} — check the phone for an "Allow USB debugging" prompt and tap Allow (tick "Always allow"), then try again.`);
+    return { address: `${ip}:5555` };
   }
 
   /** Phone's primary Wi-Fi IP via the default route (wlan0). */

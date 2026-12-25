@@ -33,6 +33,12 @@ export const IPC = {
   wifiConnect: "droidlink:wifi:connect",
   wifiPair: "droidlink:wifi:pair",
   wifiDisconnect: "droidlink:wifi:disconnect",
+  // Multi-connectivity: USB / USB-tethering / Wi-Fi / Bluetooth PAN
+  connPhoneIps: "droidlink:conn:phone-ips",
+  connConnectTcp: "droidlink:conn:connect-tcp",
+  connBtStatus: "droidlink:conn:bt-status",
+  connBtSettings: "droidlink:conn:bt-settings",
+  connNetInfo: "droidlink:conn:net-info",
   // Phase 7 extras + clipboard (Windows side via Electron clipboard)
   appsList: "droidlink:apps:list",
   appInfo: "droidlink:apps:info",

@@ -2,6 +2,38 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from "electron"
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { readdir, stat } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+const execFileAsync = promisify(execFile);
+
+/** Fixed PowerShell queries (no user input ever interpolated) for the
+ *  multi-connectivity page: Windows Bluetooth devices + active adapters. */
+async function powerShell(script: string): Promise<string> {
+  const { stdout } = await execFileAsync("powershell.exe",
+    ["-NoProfile", "-NonInteractive", "-Command", script],
+    { timeout: 20_000, windowsHide: true, maxBuffer: 4_000_000 });
+  return stdout;
+}
+async function btStatus(): Promise<{ devices: Array<{ name: string; status: string }> }> {
+  const out = await powerShell(
+    "Get-PnpDevice -Class Bluetooth -ErrorAction SilentlyContinue | Select-Object FriendlyName,Status | ConvertTo-Json -Compress",
+  );
+  const parsed = out.trim() ? JSON.parse(out) : [];
+  const list = Array.isArray(parsed) ? parsed : [parsed];
+  return { devices: list.map((d: any) => ({ name: String(d.FriendlyName ?? "?"), status: String(d.Status ?? "?") })) };
+}
+async function netInfo(): Promise<{ adapters: Array<{ name: string; description: string }>; ips: Array<{ alias: string; ip: string }> }> {
+  const out = await powerShell([
+    "$a = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up' | Select-Object Name,InterfaceDescription",
+    "$i = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -notlike '127.*' } | Select-Object InterfaceAlias,IPAddress",
+    "@{ adapters = @($a); ips = @($i) } | ConvertTo-Json -Compress -Depth 3",
+  ].join("; "));
+  const j = JSON.parse(out.trim());
+  return {
+    adapters: (j.adapters ?? []).map((a: any) => ({ name: String(a.Name), description: String(a.InterfaceDescription ?? "") })),
+    ips: (j.ips ?? []).map((i: any) => ({ alias: String(i.InterfaceAlias), ip: String(i.IPAddress) })),
+  };
+}
 import { AdbManager } from "./adb/AdbManager.js";
 import { DeviceDetector } from "./adb/DeviceDetector.js";
 import { RemoteControl, type ControlKey, type ScreenSize } from "./adb/RemoteControl.js";
@@ -190,6 +222,19 @@ function registerIpc(win: BrowserWindow) {
     return { message: await extras.pairWifi(str(o.address, "address"), str(o.code, "code")) };
   });
   ipcMain.handle(IPC.wifiDisconnect, async (_e, a: unknown) => ({ message: await extras.disconnectWifi(str(a, "address")) }));
+
+  // Multi-connectivity: USB tethering / Wi-Fi / Bluetooth PAN over adb-TCP
+  ipcMain.handle(IPC.connPhoneIps, async (_e, a: unknown) => extras.listPhoneIps(str(a, "serial")));
+  ipcMain.handle(IPC.connConnectTcp, async (_e, a: unknown) => {
+    const o = a as { serial: string; ip: string };
+    return extras.connectTcp(str(o.serial, "serial"), str(o.ip, "ip"));
+  });
+  ipcMain.handle(IPC.connBtStatus, async () => btStatus());
+  ipcMain.handle(IPC.connNetInfo, async () => netInfo());
+  ipcMain.handle(IPC.connBtSettings, async () => {
+    await shell.openExternal("ms-settings:bluetooth");
+    return { ok: true };
+  });
 
   // Apps / notifications / clipboard (Windows clipboard via Electron clipboard module)
   ipcMain.handle(IPC.appsList, async (_e, a: unknown) => extras.listUserApps(str(a, "serial")));

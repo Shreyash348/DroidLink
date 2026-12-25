@@ -4,9 +4,9 @@ import type { DeviceInfo } from "@droidlink/shared";
 import type { MirrorOptions, MirrorState } from "../main/streaming/ScrcpyProvider.js";
 import type { ControlKey, ScreenSize } from "../main/adb/RemoteControl.js";
 import type { FileEntry, TransferRecord } from "../main/adb/FileTransfer.js";
-import type { ParsedNotification } from "../main/adb/parse.js";
+import type { ParsedNotification, PhoneInterface } from "../main/adb/parse.js";
 
-export type { FileEntry, TransferRecord, MirrorOptions, MirrorState, ControlKey, ScreenSize, ParsedNotification };
+export type { FileEntry, TransferRecord, MirrorOptions, MirrorState, ControlKey, ScreenSize, ParsedNotification, PhoneInterface };
 
 /** Minimal, allowlisted preload API (contextIsolation on, nodeIntegration
  *  off in the renderer). No shell, no fs, no arbitrary IPC from the UI.
@@ -45,6 +45,12 @@ export interface DroidLinkApi {
   wifiConnect(serial: string): Promise<{ address: string }>;
   wifiPair(address: string, code: string): Promise<{ message: string }>;
   wifiDisconnect(address: string): Promise<{ message: string }>;
+  // multi-connectivity (USB tethering / Wi-Fi / Bluetooth PAN)
+  connPhoneIps(serial: string): Promise<PhoneInterface[]>;
+  connConnectTcp(serial: string, ip: string): Promise<{ address: string }>;
+  connBtStatus(): Promise<{ devices: Array<{ name: string; status: string }> }>;
+  connNetInfo(): Promise<{ adapters: Array<{ name: string; description: string }>; ips: Array<{ alias: string; ip: string }> }>;
+  connBtSettings(): Promise<{ ok: boolean }>;
   // apps / notifications / clipboard
   appsList(serial: string): Promise<string[]>;
   appInfo(serial: string, pkg: string): Promise<{ packageName: string; versionName?: string; versionCode?: number; apkPath?: string }>;
@@ -95,6 +101,11 @@ const api: DroidLinkApi = {
   wifiConnect: (serial) => ipcRenderer.invoke(IPC.wifiConnect, serial),
   wifiPair: (address, code) => ipcRenderer.invoke(IPC.wifiPair, { address, code }),
   wifiDisconnect: (address) => ipcRenderer.invoke(IPC.wifiDisconnect, address),
+  connPhoneIps: (serial) => ipcRenderer.invoke(IPC.connPhoneIps, serial),
+  connConnectTcp: (serial, ip) => ipcRenderer.invoke(IPC.connConnectTcp, { serial, ip }),
+  connBtStatus: () => ipcRenderer.invoke(IPC.connBtStatus),
+  connNetInfo: () => ipcRenderer.invoke(IPC.connNetInfo),
+  connBtSettings: () => ipcRenderer.invoke(IPC.connBtSettings),
   appsList: (serial) => ipcRenderer.invoke(IPC.appsList, serial),
   appInfo: (serial, pkg) => ipcRenderer.invoke(IPC.appInfo, { serial, pkg }),
   notificationsList: (serial) => ipcRenderer.invoke(IPC.notificationsList, serial),

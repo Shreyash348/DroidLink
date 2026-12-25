@@ -85,6 +85,30 @@ export function parseNotifications(out: string): ParsedNotification[] {
   return results;
 }
 
+export interface PhoneInterface { iface: string; ip: string; kind: "wifi" | "usb-tether" | "bluetooth" | "other" }
+
+/** Parses `ip -4 addr show` on Android: wlan0 (Wi-Fi), rndis0 (USB tethering),
+ *  bnep0 (Bluetooth PAN tethering). Loopback/link-local are skipped. */
+export function parseIpAddr(out: string): PhoneInterface[] {
+  const results: PhoneInterface[] = [];
+  let current = "";
+  for (const line of out.split(/\r?\n/)) {
+    const head = /^\d+:\s+([^:@\s]+)/.exec(line);
+    if (head) { current = head[1]!.replace(/@.*$/, ""); continue; }
+    const inet = /inet\s+(\d+\.\d+\.\d+\.\d+)\/\d+/.exec(line);
+    if (inet && current && current !== "lo") {
+      const ip = inet[1]!;
+      if (ip.startsWith("169.254.") || ip === "0.0.0.0") continue;
+      const kind: PhoneInterface["kind"] =
+        current === "wlan0" || current.startsWith("wlan") ? "wifi" :
+        current === "rndis0" || current.startsWith("rndis") || current.startsWith("usb") ? "usb-tether" :
+        current.startsWith("bnep") || current.startsWith("bt") ? "bluetooth" : "other";
+      results.push({ iface: current, ip, kind });
+    }
+  }
+  return results;
+}
+
 export function parseSizeDump(out: string): { width?: number; height?: number } {
   const m = /Override size:\s*(\d+)x(\d+)/.exec(out) ?? /Physical size:\s*(\d+)x(\d+)/.exec(out);
   return m ? { width: parseInt(m[1], 10), height: parseInt(m[2], 10) } : {};

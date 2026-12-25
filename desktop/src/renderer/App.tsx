@@ -65,7 +65,7 @@ export default function App() {
             <span className="dot" style={{ background: adb.available ? "var(--color-ok)" : "var(--color-bad)" }} />
             {adb.available ? "ADB ready" : "ADB not found"}
           </div>
-          <div className="flex items-center gap-1.5 mt-1.5"><Usb size={11} /> USB <Wifi size={11} className="ml-2" /> Wi-Fi <Satellite size={11} className="ml-2" /> Remote</div>
+          <div className="flex items-center gap-1.5 mt-1.5 flex-wrap"><Usb size={11} /> USB · Tether <Wifi size={11} className="ml-2" /> Wi-Fi <Satellite size={11} className="ml-2" /> BT · Remote</div>
         </div>
       </aside>
 
