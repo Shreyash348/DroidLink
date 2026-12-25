@@ -1,0 +1,5 @@
+# coturn reference config (docker-compose uses command-line flags instead)
+listening-port=3478
+realm=droidlink.local
+user=droidlink:change-me-turn-secret
+no-cli

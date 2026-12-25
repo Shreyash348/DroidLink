@@ -1,0 +1,17 @@
+{
+  "name": "droidlink",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["shared", "backend", "desktop"],
+  "scripts": {
+    "build:shared": "npm run build --workspace=@droidlink/shared",
+    "build:backend": "npm run build --workspace=@droidlink/backend",
+    "build:desktop": "npm run build --workspace=@droidlink/desktop",
+    "build": "npm run build:shared && npm run build:backend && npm run build:desktop",
+    "dev:backend": "npm run dev --workspace=@droidlink/backend",
+    "dev:desktop": "npm run dev --workspace=@droidlink/desktop",
+    "test:adb": "npm run test:adb --workspace=@droidlink/desktop",
+    "smoke:backend": "node scripts/smoke-backend.mjs"
+  },
+  "engines": { "node": ">=20" }
+}

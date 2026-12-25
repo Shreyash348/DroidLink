@@ -1,0 +1,28 @@
+# Development infrastructure: PostgreSQL (device registry), Redis (signaling
+# coordination when needed) and coturn (STUN/TURN for WebRTC, Phase 8).
+# The backend also runs without these (in-memory dev store) — see README.
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: droidlink
+      POSTGRES_PASSWORD: droidlink
+      POSTGRES_DB: droidlink
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U droidlink"]
+      interval: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+
+  coturn:
+    image: coturn/coturn:4.6.2-r0
+    command: ["-n", "--listening-port=3478", "--realm=droidlink.local", "--user=droidlink:change-me-turn-secret"]
+    ports: ["3478:3478/udp", "3478:3478/tcp"]
+
+volumes:
+  pgdata:
