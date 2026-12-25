@@ -98,64 +98,111 @@ export function NotificationsPage() {
   );
 }
 
+function AppTile({ label, pkg, selected, onClick }: { label: string; pkg: string; selected: boolean; onClick(): void }) {
+  const initials = label.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
+  let hash = 0;
+  for (const ch of pkg) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  const hue = hash % 360;
+  return (
+    <button
+      className="flex flex-col items-center gap-1.5 p-3 rounded-xl text-center transition-all hover:bg-[#151d2a]"
+      style={{ background: selected ? "#182238" : "transparent", border: selected ? "1px solid #26395e" : "1px solid transparent", cursor: "pointer" }}
+      onClick={onClick} title={pkg}
+    >
+      <span
+        className="flex items-center justify-center font-bold text-white shadow-lg"
+        style={{ width: 52, height: 52, borderRadius: 14, fontSize: initials.length > 1 ? 19 : 24, background: `linear-gradient(135deg, hsl(${hue} 70% 52%), hsl(${(hue + 40) % 360} 75% 42%))` }}
+      >
+        {initials}
+      </span>
+      <span className="text-xs font-medium leading-tight" style={{ maxWidth: 92, display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{label}</span>
+    </button>
+  );
+}
+
 export function AppsPage() {
   const device = useDevice();
-  const [apps, setApps] = useState<string[]>([]);
+  const [apps, setApps] = useState<Array<{ pkg: string; label: string }>>([]);
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<{ pkg: string; label: string } | null>(null);
   const [info, setInfo] = useState<{ versionName?: string; versionCode?: number; apkPath?: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const load = async () => {
     if (!device) return;
     setLoading(true); setErr(null);
-    try { setApps(await window.droidlink?.appsList(device.serial) ?? []); }
+    try { setApps(await window.droidlink?.appsDetailed(device.serial) ?? []); }
     catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
     finally { setLoading(false); }
   };
   useEffect(() => { if (device) void load(); /* eslint-disable-next-line */ }, [device?.serial]);
 
-  const open = async (pkg: string) => {
+  const open = async (app: { pkg: string; label: string }) => {
     if (!device) return;
-    setSelected(pkg); setInfo(null);
-    try { setInfo(await window.droidlink?.appInfo(device.serial, pkg) ?? null); }
+    setSelected(app); setInfo(null); setMsg(null);
+    try { setInfo(await window.droidlink?.appInfo(device.serial, app.pkg) ?? null); }
     catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
   };
+  const launch = async () => {
+    if (!device || !selected) return;
+    setErr(null); setMsg(null);
+    try {
+      const r = await window.droidlink?.appsOpen(device.serial, selected.pkg);
+      setMsg(r ? `Opening ${selected.label}… (${r.opened})` : "opened");
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+  };
 
-  const filtered = apps.filter((a) => a.includes(query.toLowerCase()));
+  const q = query.trim().toLowerCase();
+  const filtered = apps.filter((a) => !q || a.label.toLowerCase().includes(q) || a.pkg.toLowerCase().includes(q));
   return (
     <div>
       <h1 className="text-xl font-semibold flex items-center gap-2"><Puzzle size={20} /> Applications</h1>
       <p className="text-sm mt-1" style={{ color: "var(--color-dim)" }}>
-        User-installed apps on {device ? device.model : "—"} via <span className="font-mono text-xs">pm list packages -3</span> (Android package-visibility rules respected; click one for its version).
+        App-drawer style list on {device ? device.model : "—"}: icon + name first (tap an icon for details, then Open).
+        Names are derived from each app's package identity; the exact package is shown in the details panel.
       </p>
       <div className="flex gap-2 mt-4">
-        <input className="btn flex-1 max-w-sm text-left" style={{ cursor: "text" }} placeholder="Search packages…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input className="btn flex-1 max-w-sm text-left" style={{ cursor: "text" }} placeholder="Search by app name…" value={query} onChange={(e) => setQuery(e.target.value)} />
         <button className="btn" disabled={!device || loading} onClick={() => void load()}><RefreshCw size={13} className={loading ? "animate-spin" : ""} /> Reload ({apps.length})</button>
       </div>
       {err && <p className="text-xs mt-3" style={{ color: "var(--color-bad)" }}>{err}</p>}
-      <div className="grid gap-4 mt-4" style={{ gridTemplateColumns: "340px 1fr" }}>
-        <div className="card p-2 overflow-y-auto" style={{ maxHeight: 520 }}>
-          {filtered.map((a) => (
-            <div key={a} className="px-2.5 py-[6px] rounded-md cursor-pointer text-[13px] font-mono truncate"
-              style={{ background: selected === a ? "#182238" : "transparent" }} onClick={() => void open(a)}>{a}</div>
-          ))}
-          {filtered.length === 0 && <p className="text-xs p-2" style={{ color: "var(--color-dim)" }}>{device ? "Loading / no matches…" : "Connect a device first."}</p>}
+      {msg && <p className="text-xs mt-3" style={{ color: "var(--color-ok)" }}>{msg}</p>}
+      <div className="grid gap-4 mt-4" style={{ gridTemplateColumns: "1fr 320px" }}>
+        <div className="card p-3 overflow-y-auto" style={{ maxHeight: 560 }}>
+          {filtered.length > 0 ? (
+            <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(104px,1fr))" }}>
+              {filtered.map((a) => (
+                <AppTile key={a.pkg} label={a.label} pkg={a.pkg} selected={selected?.pkg === a.pkg} onClick={() => void open(a)} />
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs p-2" style={{ color: "var(--color-dim)" }}>{device ? "Loading / no matches…" : "Connect a device first."}</p>
+          )}
         </div>
         <div className="card p-5 h-fit">
           {selected ? (
             <>
-              <div className="font-semibold font-mono text-sm break-all">{selected}</div>
+              <div className="flex items-center gap-3">
+                <span className="flex items-center justify-center font-bold text-white" style={{ width: 48, height: 48, borderRadius: 12, fontSize: 19, background: "linear-gradient(135deg,var(--color-accent),var(--color-accent2))" }}>
+                  {selected.label.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("")}
+                </span>
+                <div className="min-w-0">
+                  <div className="font-semibold">{selected.label}</div>
+                  <div className="text-[11px] font-mono break-all" style={{ color: "var(--color-dim)" }}>{selected.pkg}</div>
+                </div>
+              </div>
               {info ? (
                 <div className="text-sm mt-3 space-y-1.5">
                   <div>Version: <b>{info.versionName ?? "—"}</b>{info.versionCode ? ` (code ${info.versionCode})` : ""}</div>
                   <div className="text-xs break-all" style={{ color: "var(--color-dim)" }}>codePath: {info.apkPath ?? "—"}</div>
-                  <p className="text-xs pt-1" style={{ color: "var(--color-dim)" }}>Install/remove happens only through Android's own flows or authorized ADB ops — DroidLink never silently installs.</p>
                 </div>
               ) : <p className="text-sm mt-2" style={{ color: "var(--color-dim)" }}>Reading version…</p>}
+              <button className="btn btn-primary mt-4" disabled={!device} onClick={() => void launch()}>Open app on phone</button>
+              <p className="text-xs pt-2" style={{ color: "var(--color-dim)" }}>Install/remove happens only through Android's own flows or authorized ADB ops — DroidLink never silently installs.</p>
             </>
-          ) : <p className="text-sm" style={{ color: "var(--color-dim)" }}>Select an app to see its version.</p>}
+          ) : <p className="text-sm" style={{ color: "var(--color-dim)" }}>Tap an app icon to see its details and open it on the phone.</p>}
         </div>
       </div>
     </div>

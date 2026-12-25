@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { writeFile } from "node:fs/promises";
 import { AdbManager } from "./AdbManager.js";
-import { parsePackages, parseNotifications, parseIpAddr, type ParsedNotification, type PhoneInterface } from "./parse.js";
+import { parsePackages, parseNotifications, parseIpAddr, prettyAppName, type ParsedNotification, type PhoneInterface } from "./parse.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -24,6 +24,29 @@ export class DeviceExtras {
     const serial = DeviceExtras.serial(serialRaw);
     const out = await this.run(["-s", serial, "shell", "pm", "list", "packages", "-3"]);
     return parsePackages(out).sort();
+  }
+
+  /** Name-first app list for the mobile-style grid (label derived from the
+   *  package id — see prettyAppName), sorted by display name. */
+  async listAppsDetailed(serialRaw: string): Promise<Array<{ pkg: string; label: string }>> {
+    const pkgs = await this.listUserApps(serialRaw);
+    return pkgs
+      .map((pkg) => ({ pkg, label: prettyAppName(pkg) }))
+      .sort((a, b) => a.label.localeCompare(b.label));
+  }
+
+  /** Opens the app's launcher activity through Android's own intent flow
+   *  (resolve-activity + am start) — the same thing tapping its icon does. */
+  async openApp(serialRaw: string, pkg: string): Promise<{ opened: string }> {
+    const serial = DeviceExtras.serial(serialRaw);
+    if (!/^[A-Za-z0-9._]+$/.test(pkg)) throw new Error("invalid package name");
+    const resolved = await this.run(["-s", serial, "shell", "cmd", "package", "resolve-activity", "--brief",
+      "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", pkg]);
+    const lines = resolved.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const component = [...lines].reverse().find((l) => /^[A-Za-z0-9._]+\/[A-Za-z0-9._$]+$/.test(l));
+    if (!component) throw new Error(`no launcher activity found for ${pkg}`);
+    const out = await this.run(["-s", serial, "shell", "am", "start", "-n", component]);
+    return { opened: `${component} — ${out.split(/\r?\n/)[0] ?? ""}`.trim() };
   }
 
   async appInfo(serialRaw: string, pkg: string): Promise<{ packageName: string; versionName?: string; versionCode?: number; apkPath?: string }> {
@@ -83,6 +106,17 @@ export class DeviceExtras {
     if (!/connected/i.test(out))
       throw new Error(`adb connect to ${ip}:5555: ${out.trim()} — check the phone for an "Allow USB debugging" prompt and tap Allow (tick "Always allow"), then try again.`);
     return { address: `${ip}:5555` };
+  }
+
+  /** One live screen frame as PNG bytes (for the in-app mirror view).
+   *  exec-out screencap is ~1 fps — enough to see and tap precisely;
+   *  the scrcpy window remains the smooth-video transport. */
+  async frame(serialRaw: string): Promise<Buffer> {
+    const serial = DeviceExtras.serial(serialRaw);
+    const { stdout } = await execFileAsync(this.adbPath(), ["-s", serial, "exec-out", "screencap", "-p"], {
+      timeout: 20_000, windowsHide: true, maxBuffer: 64_000_000, encoding: "buffer",
+    });
+    return stdout as Buffer;
   }
 
   /** Phone's primary Wi-Fi IP via the default route (wlan0). */

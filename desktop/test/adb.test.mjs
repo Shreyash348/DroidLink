@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseDevicesOutput, parseBattery, parseStorage, parseSizeDump, parseLsLa, parsePackages, parseNotifications, parseIpAddr } from "../dist/main/adb/parse.js";
+import { parseDevicesOutput, parseBattery, parseStorage, parseSizeDump, parseLsLa, parsePackages, parseNotifications, parseIpAddr, prettyAppName } from "../dist/main/adb/parse.js";
 
 test("parseDevicesOutput handles authorized + unauthorized", () => {
   const out = "List of devices attached\nR58M30ABCDE\tdevice usb:1-2 product:redfin model:Pixel_5 device:redfin transport_id:1\nRZ8A123\tunauthorized usb:1-3\n\n";
@@ -51,6 +51,14 @@ test("parseIpAddr classifies wifi / usb-tether / bluetooth interfaces", () => {
   assert.equal(ifs[1].kind, "usb-tether");
   assert.equal(ifs[1].ip, "10.65.3.150");
   assert.equal(ifs[2].kind, "bluetooth");
+});
+
+test("prettyAppName turns package addresses into display names", () => {
+  assert.equal(prettyAppName("com.android.chrome"), "Chrome");
+  assert.equal(prettyAppName("org.telegram.messenger"), "Telegram Messenger");
+  assert.equal(prettyAppName("com.heytap.browser"), "Heytap Browser");
+  assert.equal(prettyAppName("com.google.android.youtube"), "Youtube");
+  assert.equal(prettyAppName("advanced.scientific.calculator.calc991.plus"), "Scientific Calculator Calc991");
 });
 
 test("parseSizeDump prefers Override size", () => {

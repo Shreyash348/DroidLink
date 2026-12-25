@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import {
   Bell, ClipboardPaste, FolderSync, History, LayoutDashboard, MonitorSmartphone,
-  MousePointer2, Puzzle, Satellite, Settings as SettingsIcon, Smartphone, Usb, Wifi, Cable,
+  Puzzle, Satellite, Settings as SettingsIcon, Smartphone, Usb, Wifi, Cable,
 } from "lucide-react";
 import { useStore, type Page } from "./stores/devices";
 import { Dashboard } from "./pages/Dashboard";
@@ -10,14 +10,12 @@ import { DeviceInfoPage } from "./pages/DeviceInfo";
 import { ConnectionPage } from "./pages/Connection";
 import { SettingsPage } from "./pages/Settings";
 import { MirrorPage } from "./pages/Mirror";
-import { ControlPage } from "./pages/Control";
 import { FilesPage } from "./pages/Files";
 import { ClipboardPage, NotificationsPage, AppsPage, HistoryPage } from "./pages/Extras";
 
 const NAV: Array<{ id: Page; label: string; icon: typeof LayoutDashboard }> = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "mirror", label: "Screen Mirror", icon: MonitorSmartphone },
-  { id: "control", label: "Remote Control", icon: MousePointer2 },
+  { id: "mirror", label: "Mirror & Control", icon: MonitorSmartphone },
   { id: "files", label: "File Manager", icon: FolderSync },
   { id: "clipboard", label: "Clipboard", icon: ClipboardPaste },
   { id: "notifications", label: "Notifications", icon: Bell },
@@ -72,7 +70,6 @@ export default function App() {
       <main className="flex-1 overflow-y-auto p-6" style={{ minWidth: 0 }}>
         {page === "dashboard" && <Dashboard />}
         {page === "mirror" && <MirrorPage />}
-        {page === "control" && <ControlPage />}
         {page === "files" && <FilesPage />}
         {page === "clipboard" && <ClipboardPage />}
         {page === "notifications" && <NotificationsPage />}

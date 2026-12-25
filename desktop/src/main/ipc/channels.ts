@@ -13,6 +13,7 @@ export const IPC = {
   mirrorChanged: "droidlink:mirror:changed",
   mirrorRecordPick: "droidlink:mirror:record-pick",
   screenshot: "droidlink:device:screenshot",
+  screenFrame: "droidlink:device:frame",
   // Phase 4 remote control (ADB provider)
   controlTap: "droidlink:control:tap",
   controlSwipe: "droidlink:control:swipe",
@@ -41,6 +42,8 @@ export const IPC = {
   connNetInfo: "droidlink:conn:net-info",
   // Phase 7 extras + clipboard (Windows side via Electron clipboard)
   appsList: "droidlink:apps:list",
+  appsDetailed: "droidlink:apps:detailed",
+  appsOpen: "droidlink:apps:open",
   appInfo: "droidlink:apps:info",
   notificationsList: "droidlink:notifications:list",
   clipboardRead: "droidlink:clipboard:read",

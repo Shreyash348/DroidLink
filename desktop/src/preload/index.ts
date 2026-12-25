@@ -25,6 +25,7 @@ export interface DroidLinkApi {
   onMirrorChanged(cb: (s: MirrorState) => void): () => void;
   pickRecordPath(): Promise<string | null>;
   screenshot(serial: string): Promise<{ path: string; bytes: number } | null>;
+  screenFrame(serial: string): Promise<string>;
   // remote control (ADB provider)
   controlTap(serial: string, x: number, y: number, size?: ScreenSize): Promise<{ ok: boolean }>;
   controlSwipe(serial: string, fromX: number, fromY: number, toX: number, toY: number, durationMs?: number, size?: ScreenSize): Promise<{ ok: boolean }>;
@@ -53,6 +54,8 @@ export interface DroidLinkApi {
   connBtSettings(): Promise<{ ok: boolean }>;
   // apps / notifications / clipboard
   appsList(serial: string): Promise<string[]>;
+  appsDetailed(serial: string): Promise<Array<{ pkg: string; label: string }>>;
+  appsOpen(serial: string, pkg: string): Promise<{ opened: string }>;
   appInfo(serial: string, pkg: string): Promise<{ packageName: string; versionName?: string; versionCode?: number; apkPath?: string }>;
   notificationsList(serial: string): Promise<ParsedNotification[]>;
   clipboardRead(): Promise<string>;
@@ -80,6 +83,7 @@ const api: DroidLinkApi = {
   },
   pickRecordPath: () => ipcRenderer.invoke(IPC.mirrorRecordPick),
   screenshot: (serial) => ipcRenderer.invoke(IPC.screenshot, serial),
+  screenFrame: (serial) => ipcRenderer.invoke(IPC.screenFrame, serial),
   controlTap: (serial, x, y, size) => ipcRenderer.invoke(IPC.controlTap, { serial, x, y, size }),
   controlSwipe: (serial, fromX, fromY, toX, toY, durationMs, size) => ipcRenderer.invoke(IPC.controlSwipe, { serial, fromX, fromY, toX, toY, durationMs, size }),
   controlKey: (serial, key) => ipcRenderer.invoke(IPC.controlKey, { serial, key }),
@@ -107,6 +111,8 @@ const api: DroidLinkApi = {
   connNetInfo: () => ipcRenderer.invoke(IPC.connNetInfo),
   connBtSettings: () => ipcRenderer.invoke(IPC.connBtSettings),
   appsList: (serial) => ipcRenderer.invoke(IPC.appsList, serial),
+  appsDetailed: (serial) => ipcRenderer.invoke(IPC.appsDetailed, serial),
+  appsOpen: (serial, pkg) => ipcRenderer.invoke(IPC.appsOpen, { serial, pkg }),
   appInfo: (serial, pkg) => ipcRenderer.invoke(IPC.appInfo, { serial, pkg }),
   notificationsList: (serial) => ipcRenderer.invoke(IPC.notificationsList, serial),
   clipboardRead: () => ipcRenderer.invoke(IPC.clipboardRead),

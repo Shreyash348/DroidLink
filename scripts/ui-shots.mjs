@@ -41,17 +41,18 @@ await wait(2500);
 console.log("dashboard text has phone:", await evaluate(`document.body.innerText.includes('CPH2495')`));
 await shot("dashboard");
 
-for (const [label, file] of [["Screen Mirror", "mirror"], ["File Manager", "files"], ["Applications", "apps"], ["Notifications", "notifications"], ["Remote Control", "control"]]) {
+for (const [label, file] of [["Mirror & Control", "mirror"], ["File Manager", "files"], ["Applications", "apps"], ["Notifications", "notifications"]]) {
   console.log(label, "click:", await clickText(label));
   await shot(file);
 }
 
-// Start mirroring from the UI, confirm scrcpy launched, screenshot, stop.
-await clickText("Screen Mirror");
+// Start scrcpy video from the merged page, confirm it launched, screenshot, stop.
+await clickText("Mirror & Control");
 await wait(800);
-await evaluate(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('Start mirroring')); if (b) b.click(); return !!b; })()`);
+console.log("live frame present:", await evaluate(`!!document.querySelector('img[alt="Phone screen"]')`));
+await evaluate(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.includes('Start scrcpy')); if (b) b.click(); return !!b; })()`);
 await wait(5000);
-console.log("mirror status text:", await evaluate(`document.body.innerText.includes('Mirroring since')`));
+console.log("mirror status text:", await evaluate(`document.body.innerText.includes('scrcpy video since')`));
 await shot("mirror-running");
 await evaluate(`(() => { const b = [...document.querySelectorAll('button')].find(x => x.textContent.trim() === 'Stop'); if (b) b.click(); return !!b; })()`);
 await wait(1500);

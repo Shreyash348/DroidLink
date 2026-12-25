@@ -63,6 +63,25 @@ export function parseLsLa(out: string, basePath: string): Array<{ name: string; 
   return entries;
 }
 
+/** Human name from a package id, since dumpsys exposes no resolved label on
+ *  many ROMs: com.android.chrome -> "Chrome", org.telegram.messenger ->
+ *  "Telegram Messenger", com.heytap.browser -> "Heytap Browser". */
+export function prettyAppName(pkg: string): string {
+  const genericLead = new Set(["com", "org", "net", "io", "co", "me", "app", "dev", "in", "ai", "android"]);
+  const genericTail = new Set(["plus", "pro", "free", "lite", "hd"]);
+  const parts = pkg.toLowerCase().split(".").filter(Boolean);
+  while (parts.length > 1 && genericLead.has(parts[0]!)) parts.shift();
+  if (parts.length > 2 && parts[0] === "google" && parts[1] === "android") parts.splice(0, 2);
+  if (parts.length >= 3) for (let i = parts.length - 1; i >= 0; i--) if (parts[i] === "android" || (i === 0 && parts[i] === "apps")) parts.splice(i, 1);
+  while (parts.length > 1 && genericTail.has(parts[parts.length - 1]!)) parts.pop();
+  const meaningful = parts.slice(-3);
+  const titled = meaningful.map((p) => {
+    const spaced = p.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]+/g, " ").trim();
+    return spaced.split(/\s+/).map((w) => (w.length > 1 ? w[0]!.toUpperCase() + w.slice(1) : w.toUpperCase())).join(" ");
+  });
+  return titled.join(" ") || pkg;
+}
+
 export function parsePackages(out: string): string[] {
   return out.split(/\r?\n/).map((l) => l.trim().replace(/^package:/, "")).filter(Boolean);
 }

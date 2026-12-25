@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { DeviceInfo } from "@droidlink/shared";
 
 export type Page =
-  | "dashboard" | "mirror" | "control" | "files" | "clipboard" | "notifications"
+  | "dashboard" | "mirror" | "files" | "clipboard" | "notifications"
   | "apps" | "device" | "connection" | "history" | "settings";
 
 interface State {

@@ -135,6 +135,10 @@ function registerIpc(win: BrowserWindow) {
     const r = await dialog.showSaveDialog(win, { defaultPath: "droidlink-recording.mp4", filters: [{ name: "MP4 video", extensions: ["mp4"] }] });
     return r.canceled || !r.filePath ? null : r.filePath;
   });
+  ipcMain.handle(IPC.screenFrame, async (_e, a: unknown) => {
+    const buf = await extras.frame(str(a, "serial"));
+    return buf.toString("base64");
+  });
   ipcMain.handle(IPC.screenshot, async (_e, a: unknown) => {
     const serial = str(a, "serial");
     const r = await dialog.showSaveDialog(win, { defaultPath: "droidlink-screenshot.png", filters: [{ name: "PNG image", extensions: ["png"] }] });
@@ -238,6 +242,11 @@ function registerIpc(win: BrowserWindow) {
 
   // Apps / notifications / clipboard (Windows clipboard via Electron clipboard module)
   ipcMain.handle(IPC.appsList, async (_e, a: unknown) => extras.listUserApps(str(a, "serial")));
+  ipcMain.handle(IPC.appsDetailed, async (_e, a: unknown) => extras.listAppsDetailed(str(a, "serial")));
+  ipcMain.handle(IPC.appsOpen, async (_e, a: unknown) => {
+    const o = a as { serial: string; pkg: string };
+    return extras.openApp(str(o.serial, "serial"), str(o.pkg, "pkg"));
+  });
   ipcMain.handle(IPC.appInfo, async (_e, a: unknown) => {
     const o = a as { serial: string; pkg: string };
     return extras.appInfo(str(o.serial, "serial"), str(o.pkg, "pkg"));
