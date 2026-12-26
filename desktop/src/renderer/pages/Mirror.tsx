@@ -13,6 +13,48 @@ const PRESETS: Record<string, { label: string; opts: MirrorOptions }> = {
   maximum: { label: "Maximum (native)" , opts: { maxSize: 0, maxFps: 60, bitrateMbps: 16 } },
 };
 
+/** Splits Annex-B H.264 into NALs; returns AVCC sample (SPS/PPS removed,
+ *  length-prefixed) plus SPS/PPS for the decoder description. */
+function annexBToAvcc(data: Uint8Array): { sample: Uint8Array; sps?: Uint8Array; pps?: Uint8Array } {
+  const starts: Array<{ at: number; len: number }> = [];
+  for (let i = 0; i + 3 < data.length; i++) {
+    if (data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 0 && data[i + 3] === 1) { starts.push({ at: i, len: 4 }); i += 3; }
+    else if (data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 1) { starts.push({ at: i, len: 3 }); i += 2; }
+  }
+  const nals: Uint8Array[] = [];
+  let sps: Uint8Array | undefined; let pps: Uint8Array | undefined;
+  for (let s = 0; s < starts.length; s++) {
+    const from = starts[s]!.at + starts[s]!.len;
+    const to = s + 1 < starts.length ? starts[s + 1]!.at : data.length;
+    const nal = data.slice(from, to);
+    if (nal.length === 0) continue;
+    const type = nal[0]! & 0x1f;
+    if (type === 7) sps = nal; else if (type === 8) pps = nal; else {
+      const len = new Uint8Array(4);
+      new DataView(len.buffer).setUint32(0, nal.length);
+      nals.push(len, nal);
+    }
+  }
+  const total = nals.reduce((a, n) => a + n.length, 0);
+  const sample = new Uint8Array(total);
+  let off = 0;
+  for (const n of nals) { sample.set(n, off); off += n.length; }
+  return { sample, sps, pps };
+}
+function avccDescription(sps: Uint8Array, pps: Uint8Array): Uint8Array {
+  const out = new Uint8Array(7 + 2 + sps.length + 1 + 2 + pps.length);
+  let o = 0;
+  out[o++] = 1; out[o++] = sps[1] ?? 0x64; out[o++] = sps[2] ?? 0; out[o++] = sps[3] ?? 0x1f;
+  out[o++] = 0xff; out[o++] = 0xe1;
+  out[o++] = (sps.length >> 8) & 0xff; out[o++] = sps.length & 0xff;
+  out.set(sps, o); o += sps.length;
+  out[o++] = 1;
+  out[o++] = (pps.length >> 8) & 0xff; out[o++] = pps.length & 0xff;
+  out.set(pps, o);
+  return out;
+}
+const hex2 = (n: number) => n.toString(16).padStart(2, "0");
+
 const KEYS: Array<{ key: ControlKey; label: string }> = [
   { key: "HOME", label: "Home" }, { key: "BACK", label: "Back" }, { key: "RECENTS", label: "Recents" },
   { key: "ENTER", label: "Enter" }, { key: "ESCAPE", label: "Escape" }, { key: "TAB", label: "Tab" },
@@ -37,6 +79,10 @@ export function MirrorPage() {
   const [shot, setShot] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [nativeOn, setNativeOn] = useState(false);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const decoderRef = useRef<VideoDecoder | null>(null);
+  const tsRef = useRef(0);
   const [live, setLive] = useState(true);
   const [frameSrc, setFrameSrc] = useState<string | null>(null);
   const [frameSize, setFrameSize] = useState<{ w: number; h: number } | null>(null);
@@ -51,6 +97,49 @@ export function MirrorPage() {
     void window.droidlink?.mirrorStatus().then(setMirrorState).catch(() => undefined);
     return window.droidlink?.onMirrorChanged(setMirrorState);
   }, []);
+
+  // Native smooth video: H.264 (Annex-B) from the phone's MediaCodec capture,
+  // decoded with WebCodecs and drawn to a canvas over the screencap preview.
+  useEffect(() => {
+    if (!nativeOn) { try { decoderRef.current?.close(); } catch { /* noop */ } decoderRef.current = null; return; }
+    if (typeof VideoDecoder === "undefined") { setError("WebCodecs not available in this Chromium build"); return; }
+    const ensureDecoder = (codec: string, desc: Uint8Array) => {
+      if (decoderRef.current && decoderRef.current.state === "configured") return;
+      try { decoderRef.current?.close(); } catch { /* noop */ }
+      const dec = new VideoDecoder({
+        output: (frame) => {
+          const canvas = canvasRef.current;
+          if (canvas) {
+            canvas.width = frame.displayWidth; canvas.height = frame.displayHeight;
+            const ctx = canvas.getContext("2d");
+            ctx?.drawImage(frame, 0, 0);
+          }
+          frame.close();
+        },
+        error: (e) => setError(`video decode: ${e.message}`),
+      });
+      dec.configure({ codec, description: desc as BufferSource, optimizeForLatency: true });
+      decoderRef.current = dec;
+    };
+    void window.droidlink?.linkRequestKeyframe().catch(() => undefined);
+    const kfTimer = setInterval(() => void window.droidlink?.linkRequestKeyframe().catch(() => undefined), 3000);
+    const unsub = window.droidlink?.onLinkFrame(({ dataB64, key }) => {
+      const bytes = Uint8Array.from(atob(dataB64), (c) => c.charCodeAt(0));
+      const { sample, sps, pps } = annexBToAvcc(bytes);
+      if (key && sps && pps) {
+        const codec = `avc1.${hex2(sps[1] ?? 0x64)}${hex2(sps[2] ?? 0)}${hex2(sps[3] ?? 0x1f)}`;
+        ensureDecoder(codec, avccDescription(sps, pps));
+      }
+      if (sample.length === 0) return; // config-only chunk (SPS/PPS): decoder now configured
+      const dec = decoderRef.current;
+      if (!dec || dec.state !== "configured") return;
+      tsRef.current += 33333;
+      try {
+        dec.decode(new EncodedVideoChunk({ type: key ? "key" : "delta", timestamp: tsRef.current, data: sample as BufferSource }));
+      } catch { /* drop undecodable chunk; next keyframe recovers */ }
+    });
+    return () => { clearInterval(kfTimer); unsub?.(); };
+  }, [nativeOn]);
 
   // Live frame loop: sequential screencap fetches while the page is open.
   // Auto-pauses while scrcpy video runs — the two capture paths would
@@ -133,9 +222,12 @@ export function MirrorPage() {
         {/* Live phone view */}
         <div>
           <div
-            className="rounded-[22px] overflow-hidden select-none"
+            className="rounded-[22px] overflow-hidden select-none relative"
             style={{ width: 300, border: "2px solid #2b3a52", background: "#000", boxShadow: "0 18px 50px rgba(0,0,0,.55)" }}
           >
+            {nativeOn && (
+              <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" style={{ zIndex: 2 }} />
+            )}
             {frameSrc ? (
               <img
                 src={frameSrc} alt="Phone screen"
@@ -161,7 +253,11 @@ export function MirrorPage() {
           </div>
           <div className="flex items-center justify-between mt-2" style={{ width: 300 }}>
             <span className="text-[11px]" style={{ color: "var(--color-dim)" }}>{frameSize ? `${frameSize.w}×${frameSize.h}` : ""} · frame #{frameCount.current}</span>
-            <button className="btn" onClick={() => setLive((v) => !v)}>{live ? "Pause live view" : "Resume live view"}</button>
+            <div className="flex gap-1.5">
+              <button className="btn btn-primary" onClick={() => setNativeOn(true)} disabled={nativeOn}>Native video</button>
+              <button className="btn" onClick={() => setNativeOn(false)} disabled={!nativeOn}>Off</button>
+              <button className="btn" onClick={() => setLive((v) => !v)}>{live ? "Pause live view" : "Resume live view"}</button>
+            </div>
           </div>
         </div>
 

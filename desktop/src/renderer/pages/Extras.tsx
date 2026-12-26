@@ -10,6 +10,17 @@ function useDevice() {
 
 export function ClipboardPage() {
   const device = useDevice();
+  const [linkConnected, setLinkConnected] = useState(false);
+  useEffect(() => {
+    void window.droidlink?.linkStatus().then((s) => setLinkConnected(s.connected)).catch(() => undefined);
+    return window.droidlink?.onLinkChanged((s) => setLinkConnected(s.connected));
+  }, []);
+  const sendToPhoneClipboard = async () => {
+    try {
+      await window.droidlink?.linkSendClipboard(pcText);
+      push("Sent Windows clipboard text to phone clipboard (link)");
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+  };
   const [pcText, setPcText] = useState("");
   const [sendText, setSendText] = useState("");
   const [log, setLog] = useState<string[]>([]);
@@ -37,10 +48,14 @@ export function ClipboardPage() {
         <div className="card p-4">
           <div className="text-sm font-medium mb-2">Windows clipboard</div>
           <textarea className="btn w-full text-left" style={{ cursor: "text", minHeight: 90 }} value={pcText} onChange={(e) => setPcText(e.target.value)} placeholder="Read it, edit it, or paste your own text…" />
-          <div className="flex gap-2 mt-2">
+          <div className="flex gap-2 mt-2 flex-wrap">
             <button className="btn" onClick={() => void readPc()}><RefreshCw size={13} /> Read</button>
             <button className="btn" onClick={() => void writePc()}><ClipboardPaste size={13} /> Write</button>
+            <button className="btn" disabled={!linkConnected || !pcText} onClick={() => void sendToPhoneClipboard()}><Send size={13} /> Send to phone clipboard</button>
           </div>
+          <p className="text-[11px] mt-2" style={{ color: "var(--color-dim)" }}>
+            {linkConnected ? "Phone app link connected — clipboard syncs both ways (phone: “Copy phone clipboard → laptop” in its Screen tab)." : "Connect the Phone App Link (Connection Manager) to sync clipboard with the phone app."}
+          </p>
         </div>
         <div className="card p-4">
           <div className="text-sm font-medium mb-2">Send text to phone {device ? `(${device.model})` : "(no device)"}</div>

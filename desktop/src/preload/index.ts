@@ -67,6 +67,9 @@ export interface DroidLinkApi {
   linkSetStreaming(on: boolean): Promise<LinkState>;
   linkStatus(): Promise<LinkState>;
   onLinkChanged(cb: (s: LinkState) => void): () => void;
+  onLinkFrame(cb: (f: { dataB64: string; key: boolean }) => void): () => void;
+  linkSendClipboard(text: string): Promise<{ ok: boolean }>;
+  linkRequestKeyframe(): Promise<{ ok: boolean }>;
   clipboardRead(): Promise<string>;
   clipboardWrite(text: string): Promise<{ ok: boolean }>;
 }
@@ -135,6 +138,13 @@ const api: DroidLinkApi = {
     ipcRenderer.on(IPC.linkChanged, listener as never);
     return () => ipcRenderer.removeListener(IPC.linkChanged, listener as never);
   },
+  onLinkFrame: (cb) => {
+    const listener = (_e: unknown, f: { dataB64: string; key: boolean }) => cb(f);
+    ipcRenderer.on(IPC.linkFrame, listener as never);
+    return () => ipcRenderer.removeListener(IPC.linkFrame, listener as never);
+  },
+  linkSendClipboard: (text) => ipcRenderer.invoke(IPC.linkSendClipboard, text),
+  linkRequestKeyframe: () => ipcRenderer.invoke(IPC.linkRequestKeyframe),
   clipboardRead: () => ipcRenderer.invoke(IPC.clipboardRead),
   clipboardWrite: (text) => ipcRenderer.invoke(IPC.clipboardWrite, text),
 };

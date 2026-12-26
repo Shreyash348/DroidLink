@@ -38,6 +38,20 @@ private enum class Tab(val label: String) { LAPTOP("Laptop"), CONNECT("Connect")
 
 class MainActivity : ComponentActivity() {
     private val notifLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private val projectionLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data
+        if (result.resultCode == android.app.Activity.RESULT_OK && data != null) {
+            ConnectionService.instance?.startCapture(result.resultCode, data)
+                ?: ConnectionService.start(this).also {
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
+                        { ConnectionService.instance?.startCapture(result.resultCode, data) }, 600)
+                }
+        }
+    }
+    private fun requestPhoneCapture() {
+        val mpm = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+        projectionLauncher.launch(mpm.createScreenCaptureIntent())
+    }
 
     private fun ensureToken(): String {
         val prefs = getSharedPreferences(ConnectionService.PREFS, MODE_PRIVATE)
@@ -62,6 +76,8 @@ class MainActivity : ComponentActivity() {
                 DroidLinkApp(
                     onStartListening = { url -> requestNotif(); ConnectionService.start(this, url) },
                     onStopListening = { ConnectionService.stop(this) },
+                    onSharePhoneScreen = { requestPhoneCapture() },
+                    onStopPhoneScreen = { ConnectionService.instance?.stopCapture() },
                 )
             }
         }
@@ -78,7 +94,10 @@ private fun phoneIp(ctx: Context): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DroidLinkApp(onStartListening: (String?) -> Unit, onStopListening: () -> Unit) {
+private fun DroidLinkApp(
+    onStartListening: (String?) -> Unit, onStopListening: () -> Unit,
+    onSharePhoneScreen: () -> Unit, onStopPhoneScreen: () -> Unit,
+) {
     var tab by remember { mutableStateOf(Tab.LAPTOP) }
     Scaffold(
         topBar = {
@@ -111,7 +130,7 @@ private fun DroidLinkApp(onStartListening: (String?) -> Unit, onStopListening: (
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
             when (tab) {
-                Tab.LAPTOP -> LaptopTab(onGoConnect = { tab = Tab.CONNECT }, onGoScreen = { tab = Tab.SCREEN })
+                Tab.LAPTOP -> LaptopTab(onGoConnect = { tab = Tab.CONNECT }, onGoScreen = { tab = Tab.SCREEN }, onSharePhoneScreen = onSharePhoneScreen, onStopPhoneScreen = onStopPhoneScreen)
                 Tab.CONNECT -> ConnectTab(onStartListening = onStartListening, onStopListening = onStopListening)
                 Tab.SCREEN -> LaptopScreenTab()
                 Tab.SETTINGS -> SettingsTab(onStopListening = onStopListening)
@@ -137,7 +156,8 @@ private fun StatusCard() {
 }
 
 @Composable
-private fun LaptopTab(onGoConnect: () -> Unit, onGoScreen: () -> Unit) {
+private fun LaptopTab(onGoConnect: () -> Unit, onGoScreen: () -> Unit, onSharePhoneScreen: () -> Unit, onStopPhoneScreen: () -> Unit) {
+    val capturing by LinkState.capturing.collectAsStateWithLifecycle()
     Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Your laptop, from your phone", style = MaterialTheme.typography.headlineSmall)
         Text(
@@ -147,6 +167,16 @@ private fun LaptopTab(onGoConnect: () -> Unit, onGoScreen: () -> Unit) {
         StatusCard()
         Button(onClick = onGoConnect) { Icon(Icons.Filled.Cable, null); Spacer(Modifier.width(8.dp)); Text("Connect to laptop") }
         OutlinedButton(onClick = onGoScreen) { Icon(Icons.Filled.DesktopWindows, null); Spacer(Modifier.width(8.dp)); Text("Open laptop screen") }
+        Card {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Share this phone's screen (native smooth video)", style = MaterialTheme.typography.titleSmall)
+                Text(if (capturing) "Capturing now — the laptop's Mirror & Control page shows smooth native video." else "Android asks for screen-capture consent each session. Video goes only to your paired laptop over the link.", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onSharePhoneScreen, enabled = !capturing) { Text("Share phone screen") }
+                    OutlinedButton(onClick = onStopPhoneScreen, enabled = capturing) { Text("Stop") }
+                }
+            }
+        }
         Text("Secure by design: connections need your pairing token, accepted laptops are explicit, and nothing connects silently. Screen sharing of this phone to the laptop still runs through the Windows app (USB/Wi-Fi).", style = MaterialTheme.typography.bodySmall)
     }
 }
@@ -285,6 +315,16 @@ private fun LaptopScreenTab() {
         Button(onClick = {
             if (text.isNotBlank()) send(JSONObject().put("type", "INPUT_TEXT").put("text", text))
         }) { Text("Send text to laptop") }
+        OutlinedButton(onClick = {
+            try {
+                val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+                val clip = cm?.primaryClip
+                val t = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(ctx)?.toString() ?: "" else ""
+                if (t.isNotBlank()) send(JSONObject().put("type", "CLIPBOARD_SET").put("text", t.take(100_000)).put("origin", "phone"))
+                else text = ""
+                if (t.isBlank()) text = "Clipboard is empty or Android blocked background read — copy something, keep DroidLink open, retry."
+            } catch (e: Exception) { text = "Clip: ${e.message}" }
+        }, modifier = Modifier.fillMaxWidth()) { Text("Copy phone clipboard → laptop") }
     }
 }
 

@@ -7,6 +7,13 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.droidlink.R
@@ -34,6 +41,7 @@ object LinkState {
     val transport = MutableStateFlow("none") // usb | wifi | internet
     val connected = MutableStateFlow(false)
     val relayOn = MutableStateFlow(false)
+    val capturing = MutableStateFlow(false)
     val latestFrame = MutableStateFlow<android.graphics.Bitmap?>(null)
     val lastInput = MutableStateFlow("")
 }
@@ -52,7 +60,15 @@ class ConnectionService : Service() {
     @Volatile private var running = false
     private var server: ServerSocket? = null
     @Volatile private var client: Socket? = null
+    @Volatile private var outWriter: java.io.BufferedWriter? = null
     private var relayWs: WebSocket? = null
+    // native capture (Phase 3)
+    private var projection: MediaProjection? = null
+    private var codec: MediaCodec? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    @Volatile private var captureRunning = false
+    @Volatile private var configBytes: ByteArray? = null
+    @Volatile private var frameCounter = 0
     private var prefsToken: String = ""
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -71,6 +87,7 @@ class ConnectionService : Service() {
     }
 
     override fun onDestroy() {
+        stopCapture()
         running = false
         LinkState.connected.value = false
         LinkState.relayOn.value = false
@@ -117,6 +134,7 @@ class ConnectionService : Service() {
         try {
             val reader = BufferedReader(InputStreamReader(sock.getInputStream(), Charsets.UTF_8))
             val writer = sock.getOutputStream().bufferedWriter()
+            outWriter = writer
             fun send(obj: JSONObject) { synchronized(writer) { writer.write(obj.toString()); writer.newLine(); writer.flush() } }
             while (running) {
                 val line = reader.readLine() ?: break
@@ -142,6 +160,7 @@ class ConnectionService : Service() {
         } catch (_: Exception) {
             // client went away
         } finally {
+            if (outWriter != null) outWriter = null
             if (authed && client === sock) {
                 client = null
                 LinkState.connected.value = false
@@ -156,9 +175,135 @@ class ConnectionService : Service() {
         when (type) {
             "FRAME" -> decodeFrame(msg.optString("png"))
             "PING" -> send(JSONObject().put("type", "PONG").put("status", LinkState.status.value))
-            "INPUT_TOUCH", "INPUT_KEY", "INPUT_TEXT" -> Unit // phone-originated; ignore echoes
+            "REQUEST_KEYFRAME" -> requestKeyframe()
+            "CLIPBOARD_SET" -> {
+                // Laptop -> phone clipboard (user-initiated from the desktop app).
+                val text = msg.optString("text").take(100_000)
+                if (text.isNotEmpty()) {
+                    val cm = getSystemService(android.content.ClipboardManager::class.java)
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("DroidLink", text))
+                }
+            }
             else -> Unit
         }
+    }
+
+    private fun sendLine(obj: JSONObject) {
+        val w = outWriter
+        if (w != null) {
+            try { synchronized(w) { w.write(obj.toString()); w.newLine(); w.flush() } } catch (_: Exception) {}
+        }
+    }
+
+    /** Native phone-screen capture (Phase 3): MediaProjection consent has
+     *  already been granted by the user in the system dialog. Encodes H.264
+     *  (Annex-B) and streams base64 frames to the laptop over the link. */
+    fun startCapture(resultCode: Int, data: Intent) {
+        if (captureRunning) return
+        // Android 14+ SecurityException unless a mediaProjection-type FGS is
+        // already running in this app process — start ScreenCaptureService
+        // (declared type mediaProjection, shows its own notification) first.
+        scope.launch {
+            try { startForegroundService(Intent(this@ConnectionService, ScreenCaptureService::class.java)) } catch (_: Exception) {}
+            kotlinx.coroutines.delay(450)
+            startCaptureInternal(resultCode, data)
+        }
+    }
+
+    private fun startCaptureInternal(resultCode: Int, data: Intent) {
+        if (captureRunning) return
+        val mpm = getSystemService(MediaProjectionManager::class.java) ?: return
+        val proj = try { mpm.getMediaProjection(resultCode, data) } catch (e: Exception) {
+            android.util.Log.e("DroidLinkCap", "getMediaProjection failed", e)
+            LinkState.status.value = "Capture consent rejected: ${e.message}"
+            return
+        } ?: return
+        proj.registerCallback(object : MediaProjection.Callback() {
+            override fun onStop() { if (captureRunning) stopCapture() }
+        }, null)
+        val metrics = resources.displayMetrics
+        val srcW = metrics.widthPixels; val srcH = metrics.heightPixels
+        val scale = if (srcW > 720) 720f / srcW else 1f
+        val w = ((srcW * scale).toInt() / 2 * 2).coerceAtLeast(16)
+        val h = ((srcH * scale).toInt() / 2 * 2).coerceAtLeast(16)
+        try {
+            val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h).apply {
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_BIT_RATE, 2_000_000)
+                setInteger(MediaFormat.KEY_FRAME_RATE, 30)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+                setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
+                setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel31)
+            }
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            val surface = codec.createInputSurface()
+            codec.start()
+            val vd = proj.createVirtualDisplay("droidlink-capture", w, h, metrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null)
+            projection = proj; this.codec = codec; virtualDisplay = vd
+            captureRunning = true
+            LinkState.capturing.value = true
+            scope.launch { captureLoop(codec) }
+        } catch (e: Exception) {
+            android.util.Log.e("DroidLinkCap", "start failed", e)
+            LinkState.status.value = "Capture start failed: ${e.message}"
+            try { proj.stop() } catch (_: Exception) {}
+        }
+    }
+
+    private fun requestKeyframe() {
+        try {
+            // flush() forces a fresh CODEC_CONFIG + IDR on the next frame —
+            // reliable even when the screen is static (setParameters sync-frame
+            // requests are ignored by some OEM encoders).
+            codec?.flush()
+            android.util.Log.d("DroidLinkCap", "flush requested for keyframe")
+        } catch (e: Exception) {
+            android.util.Log.e("DroidLinkCap", "flush failed", e)
+        }
+    }
+
+    private fun captureLoop(cdc: MediaCodec) {
+        val info = MediaCodec.BufferInfo()
+        while (captureRunning) {
+            try {
+                val idx = cdc.dequeueOutputBuffer(info, 10_000)
+                if (idx >= 0) {
+                    val buf = cdc.getOutputBuffer(idx)
+                    if (buf != null && info.size > 0) {
+                        buf.position(info.offset); buf.limit(info.offset + info.size)
+                        val bytes = ByteArray(info.size); buf.get(bytes)
+                        // SPS/PPS arrive in a CODEC_CONFIG buffer, not on keyframes:
+                        // cache it and prepend to every keyframe so a laptop
+                        // decoder subscribing late can always configure.
+                        val isConfig = (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
+                        val isKey = (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0
+                        if (isConfig) configBytes = bytes
+                        val key = isConfig || isKey
+                        val payload = if (isKey && !isConfig && configBytes != null) configBytes!! + bytes else bytes
+                        sendLine(JSONObject().put("type", "FRAME_H264")
+                            .put("data", android.util.Base64.encodeToString(payload, android.util.Base64.NO_WRAP))
+                            .put("key", key))
+                        frameCounter++
+                        if (frameCounter % 30 == 0) android.util.Log.d("DroidLinkCap", "frames sent=$frameCounter")
+                    }
+                    cdc.releaseOutputBuffer(idx, false)
+                }
+            } catch (_: Exception) {
+                if (captureRunning) continue else break
+            }
+        }
+    }
+
+    fun stopCapture() {
+        captureRunning = false
+        try { stopService(Intent(this, ScreenCaptureService::class.java)) } catch (_: Exception) {}
+        LinkState.capturing.value = false
+        try { virtualDisplay?.release() } catch (_: Exception) {}
+        try { codec?.stop(); codec?.release() } catch (_: Exception) {}
+        try { projection?.stop() } catch (_: Exception) {}
+        virtualDisplay = null; codec = null; projection = null
     }
 
     private fun decodeFrame(b64: String) {
@@ -190,6 +335,7 @@ class ConnectionService : Service() {
                     val env = JSONObject(text)
                     val payload = env.optJSONObject("payload") ?: JSONObject()
                     if (payload.optString("kind") == "frame") decodeFrame(payload.optString("png"))
+                    if (payload.optString("type") == "CLIPBOARD_SET") handleIncoming(payload, "CLIPBOARD_SET") {}
                 } catch (_: Exception) {}
             }
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {

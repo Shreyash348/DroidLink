@@ -244,6 +244,12 @@ function registerIpc(win: BrowserWindow) {
 
   // Phone-app link (pair-once): direct TCP (USB forward/LAN/tether/BT-PAN) or internet relay
   phoneLink.onState((s) => send(IPC.linkChanged, s));
+  phoneLink.onFrame((f) => send(IPC.linkFrame, f));
+  ipcMain.handle(IPC.linkRequestKeyframe, async () => { phoneLink.requestKeyframe(); return { ok: true }; });
+  ipcMain.handle(IPC.linkSendClipboard, async (_e, a: unknown) => {
+    phoneLink.sendClipboardToPhone(str(a, "text"));
+    return { ok: true };
+  });
   ipcMain.handle(IPC.linkConnectTcp, async (_e, a: unknown) => {
     const o = a as { ip: string; token: string; serial?: string };
     const ip = str(o.ip, "ip");

@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { app, desktopCapturer, screen } from "electron";
+import { app, clipboard, desktopCapturer, screen } from "electron";
 
 const execFileAsync = promisify(execFile);
 
@@ -26,6 +26,35 @@ export class PhoneLink {
   private ws: WebSocket | null = null;
   private state: LinkState = { connected: false, transport: "none", streaming: false, framesSent: 0 };
   private listeners = new Set<(s: LinkState) => void>();
+  private frameListeners = new Set<(f: { dataB64: string; key: boolean }) => void>();
+  onFrame(cb: (f: { dataB64: string; key: boolean }) => void): () => void {
+    this.frameListeners.add(cb);
+    return () => this.frameListeners.delete(cb);
+  }
+  private emitFrame(f: { dataB64: string; key: boolean }) { for (const cb of this.frameListeners) cb(f); }
+
+  /** Asks the phone encoder for a fresh keyframe (with SPS/PPS prepended). */
+  requestKeyframe(): void {
+    if (this.tcp) this.tcp.write(JSON.stringify({ type: "REQUEST_KEYFRAME" }) + "\n");
+    else if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({
+        version: 1, type: "CONNECTION_STATUS", requestId: `kf-${Date.now()}`, deviceId: "phone",
+        payload: { kind: "input", type: "REQUEST_KEYFRAME" },
+      }));
+    }
+  }
+
+  /** Sends laptop clipboard text to the phone app (sets its clipboard). */
+  sendClipboardToPhone(text: string): void {
+    const clean = text.slice(0, 100_000);
+    if (this.tcp) this.tcp.write(JSON.stringify({ type: "CLIPBOARD_SET", text: clean, origin: "laptop" }) + "\n");
+    else if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({
+        version: 1, type: "CLIPBOARD_UPDATE", requestId: `clip-${Date.now()}`, deviceId: "phone",
+        payload: { kind: "input", type: "CLIPBOARD_SET", text: clean, origin: "laptop" },
+      }));
+    }
+  }
   private frameTimer: NodeJS.Timeout | null = null;
   private capturing = false;
   private scriptPath: string | null = null;
@@ -54,6 +83,7 @@ export class PhoneLink {
             const msg = JSON.parse(line) as Record<string, unknown>;
             if (msg.type === "AUTH_OK") { clearTimeout(timer); resolve(); }
             else if (msg.type === "AUTH_FAIL") { clearTimeout(timer); reject(new Error("pairing token rejected by phone")); }
+            else if (msg.type === "FRAME_H264") this.emitFrame({ dataB64: String(msg.data ?? ""), key: msg.key === true });
             else void this.handleInput(msg);
           } catch { /* ignore partial lines */ }
         }
@@ -147,7 +177,10 @@ export class PhoneLink {
   private async handleInput(msg: Record<string, unknown>): Promise<void> {
     try {
       const type = String(msg.type ?? "");
-      if (type === "INPUT_TOUCH") {
+      if (type === "CLIPBOARD_SET") {
+        const text = String(msg.text ?? "").slice(0, 100_000);
+        if (text) clipboard.writeText(text);
+      } else if (type === "INPUT_TOUCH") {
         const { width, height } = screen.getPrimaryDisplay().size;
         const px = (v: unknown) => {
           const n = Number(v);

@@ -53,6 +53,9 @@ export const IPC = {
   linkSetStreaming: "droidlink:link:set-streaming",
   linkStatus: "droidlink:link:status",
   linkChanged: "droidlink:link:changed",
+  linkFrame: "droidlink:link:frame",
+  linkSendClipboard: "droidlink:link:send-clipboard",
+  linkRequestKeyframe: "droidlink:link:request-keyframe",
   clipboardRead: "droidlink:clipboard:read",
   clipboardWrite: "droidlink:clipboard:write",
 } as const;

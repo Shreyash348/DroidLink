@@ -2,6 +2,8 @@
   "name": "@droidlink/desktop",
   "version": "0.1.0",
   "private": true,
+  "description": "DroidLink — Android remote access, control and device management from Windows",
+  "author": { "name": "DroidLink" },
   "type": "module",
   "main": "dist/main/main.js",
   "scripts": {
@@ -28,7 +30,15 @@
     "win": {
       "target": ["portable"],
       "artifactName": "DroidLink.${ext}",
+      "icon": "build/icon.png",
       "signAndEditExecutable": false
+    },
+    "nsis": {
+      "artifactName": "DroidLink-Setup.${ext}",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "DroidLink"
     }
   },
   "dependencies": {
