@@ -12,7 +12,9 @@ android/local.properties
 # scrcpy is a separate GPL-3.0 binary, provisioned by desktop/scripts/get-scrcpy.ps1
 desktop/resources/scrcpy/
 release/
+FINAL/
 *.exe
+*.apk
 desktop/release/
 *.png
 !android/**/ic_launcher.png

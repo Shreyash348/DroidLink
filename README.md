@@ -1,108 +1,93 @@
 # DroidLink
 
-Independent Android → Windows remote-access & device-management platform
-(screen mirroring, remote control, file transfer, clipboard/notification sync
-and device info) over USB, Wi-Fi and the internet. Inspired by AirDroid,
-AnyDesk, scrcpy and Chrome Remote Desktop — own identity, protocol and code.
+I built DroidLink because I wanted to control my Android phone from my Windows laptop — mouse, keyboard, files, the lot — without being locked into one company's account or subscription. It connects over USB, Wi-Fi, USB tethering, Bluetooth, or the internet.
 
-> **Status: Phases 1–7 working against a real phone; Phase 8 transport plumbing done.**
-> - **Mirror (3):** real-time H.264 via the scrcpy transport engine (separate GPL-3.0 binary,
->   `desktop/scripts/get-scrcpy.ps1`) + screenshot/recording options. Native MediaProjection/WebRTC still to come.
-> - **Control (4):** ADB input provider — normalised tap/swipe pad, D-pad, keys, typed text.
-> - **Files (5):** two-panel manager over ADB (browse/mkdir/rename/delete, upload/download + history).
-> - **Wi-Fi (6):** one-click adb-over-TCP connect + Wireless Debugging pairing by code.
-> - **Device mgmt (7):** battery/storage/info, installed apps + versions, on-demand notifications,
->   Windows clipboard read/write + type-to-phone (phone→PC clipboard is blocked by ColorOS; arrives via the Android-app channel).
-> - **Remote (8):** backend auth/devices/sessions + JWT signaling relay are tested; native Android WebRTC streaming is the remaining step.
-> Verified live on an OPPO CPH2495 (Android 15): see `scripts/verify-phone.mjs`.
+There are three parts: a Windows app, an Android app, and a small backend for pairing and internet relay. It also works the other way round — the phone app can show your laptop's screen and control it.
 
-## Layout
+## Downloads
 
-| Folder | What |
-|---|---|
-| `android/` | Kotlin + Jetpack Compose app (`com.droidlink`, minSdk 29 = Android 10+) |
-| `desktop/` | Electron + React + TypeScript Windows app (premium dark UI) |
-| `backend/` | Node.js + TypeScript + Fastify API + WebSocket signaling |
-| `shared/` | Versioned wire protocol (Zod schemas) used by backend/desktop; mirrored in Kotlin |
-| `infrastructure/`, `docker-compose.yml` | PostgreSQL, Redis, coturn (TURN) |
-| `docs/` | Architecture, protocol, security, setup & troubleshooting |
-| `scripts/` | Dev/smoke helpers |
+You don't need to build anything. Grab the files from the [latest release](https://github.com/Shreyash348/DroidLink/releases):
 
-## Release files (single-file builds)
+- `DroidLink.exe` — portable Windows app, just run it
+- `DroidLink-Setup.exe` — Windows installer if you prefer one
+- `DroidLink.apk` — Android app (allow installs from unknown sources; needs Android 10 or newer)
 
-| File | What |
-|---|---|
-| `release/DroidLink.exe` | Portable Windows app (115 MB): Electron UI + all components + bundled scrcpy. No install needed — double-click and run. Build: `npm run pack:win` in `desktop/` (needs `desktop/resources/scrcpy` from `scripts/get-scrcpy.ps1`) |
-| `release/DroidLink.apk` | Android app (60 MB debug APK with all components: dashboard, pairing, permissions, services). Build: `cd android && .\gradlew.bat assembleDebug` |
+## Features
 
-Connectivity modes (Connection Manager page): **USB**, **USB tethering** (rndis IP),
-**Wi-Fi** (adb-over-TCP + Wireless Debugging pairing), **Bluetooth PAN** (pair in Windows,
-enable Bluetooth tethering on the phone, connect to its bnep IP).
+- Live screen mirroring with rotate-aware tap/drag/keyboard control in one window
+- Smooth native video option (phone MediaCodec → laptop decoder) alongside scrcpy
+- Two-panel file manager (browse, upload, download, rename, delete, transfer history)
+- Installed-apps drawer with real names and icons, tap to open
+- Device dashboard: model, Android version, battery, storage, screen
+- On-demand notification view, two-way clipboard, screenshots and recording
+- Pair once with a token; reconnect over USB, Wi-Fi, USB tethering, Bluetooth PAN, or the internet relay (auto-reconnect on both sides)
+- Laptop screen sharing to the phone app with touch/keyboard control back
 
-**Android app = laptop-centric (same theme/settings as Windows):** pair once with a token
-(persisted on the phone), then connect over USB (adb forward), Wi-Fi/tether/BT-PAN (LAN IP),
-or the internet relay (backend). The phone app shows the **laptop's live screen** and sends
-tap/drag/key/text input back to Windows — the reverse direction of the Windows mirror page.
-No phone-settings screens; everything is laptop connection, laptop screen, and shared settings.
+## Connecting
 
-## Quick start
+1. On the phone, enable **Developer options** (tap Build number 7 times) and **USB debugging**; accept the prompt on first connect.
+2. Open DroidLink on the phone, note the pairing token, and start listening (Connect tab).
+3. On the laptop, open **Connection Manager → Phone App Link**, enter the token once, and connect by USB, by phone IP (Wi-Fi/tether/Bluetooth), or via internet relay.
 
-Prereqs: Node 20+, JDK 17+ (Android Studio's bundled JBR works), Android SDK
-with `platform-tools` (adb), optionally Docker.
+Internet mode needs the backend reachable from both devices (see [backend setup](docs/BACKEND_SETUP.md)). Without a public backend the phone and laptop must share a network (router, tether, or Bluetooth PAN).
+
+## Build from source
+
+Requirements: Node.js 20+, JDK 17+, Android SDK (platform 36). Android Studio's bundled JDK works.
 
 ```powershell
+git clone https://github.com/Shreyash348/DroidLink.git
 cd DroidLink
-npm install            # workspaces: shared, backend, desktop
+npm install
 
-# 1) Windows app (detects your phone over USB automatically)
-npm run dev:desktop    # builds main/preload, starts Vite, launches Electron
+# Windows app
+npm run dev:desktop        # dev mode (Vite + Electron)
+npm run build              # production build
+npm run pack:win           # portable exe  -> desktop/release
+npm run pack:nsis          # installer     -> desktop/release
 
-# 2) Backend (optional until Phase 8; runs on in-memory store w/o DATABASE_URL)
-Copy-Item backend\.env.example backend\.env   # then set a real JWT_SECRET
-npm run build:shared
-npm run dev:backend    # http://127.0.0.1:8787/health
-
-# 3) Android app
+# Android app
 cd android
 .\gradlew.bat assembleDebug
-#    then install app\build\outputs\apk\debug\app-debug.apk
-#    (or open the android/ folder in Android Studio)
+
+# Backend (optional until internet relay is used)
+Copy-Item backend\.env.example backend\.env   # set JWT_SECRET
+npm run build:shared
+npm run dev:backend        # http://127.0.0.1:8787/health
 ```
 
-Verify everything:
+Without `DATABASE_URL` the backend runs on an in-memory store (development only). With Docker: `docker compose up -d postgres redis coturn`.
+
+Screen mirroring over USB uses [scrcpy](https://github.com/Genymobile/scrcpy) (GPL-3.0, separate binary — not part of this codebase). Provision it with:
 
 ```powershell
-npm run build          # shared + backend + desktop (renderer + main/preload)
-npm run test:adb       # unit tests for the ADB output parsers
-npm run smoke:backend  # boots backend, exercises auth/pairing/sessions
-cd android; .\gradlew.bat assembleDebug
+desktop\scripts\get-scrcpy.ps1
 ```
 
-## Connecting your phone (USB, works today)
+## Project layout
 
-1. Enable **Developer options** (tap Build number 7×) and **USB debugging**.
-2. Plug in a USB **data** cable; tap **Allow** on the phone's prompt.
-3. Open the Windows app — the phone appears on the Dashboard with model,
-   Android version, battery and storage read live over ADB. Unauthorized
-   devices show guidance instead of a fake "connected".
+```
+android/    Kotlin + Jetpack Compose app
+desktop/    Electron + React + TypeScript Windows app
+backend/    Node.js + Fastify API and WebSocket signaling
+shared/     Wire protocol (Zod schemas, mirrored in Kotlin)
+docs/       Architecture, protocol, security, setup guides
+scripts/    Smoke and device-verification helpers
+```
 
-ADB location: `DROIDLINK_ADB_PATH` env, else `ANDROID_HOME`/`ANDROID_SDK_ROOT`
-platform-tools, else `%LOCALAPPDATA%\Android\Sdk\platform-tools`, else PATH.
+## Security notes
 
-## Docs
+A few things I was careful about from the start:
 
-[Architecture](docs/ARCHITECTURE.md) · [Protocol](docs/PROTOCOL.md) ·
-[Security](docs/SECURITY.md) · [Android setup](docs/ANDROID_SETUP.md) ·
-[Windows setup](docs/WINDOWS_SETUP.md) · [Backend setup](docs/BACKEND_SETUP.md) ·
-[Build instructions](docs/BUILD_INSTRUCTIONS.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
+- Nothing connects silently. Screen sharing needs your tap on the Android consent dialog, and remote input needs the pairing token.
+- The Electron renderer has no Node access (context isolation on, strict CSP, small allowlisted bridge). ADB is always called with argument arrays — inputs are never turned into shell strings.
+- Passwords and pairing tokens are stored hashed, access tokens expire quickly, and auth endpoints are rate-limited.
+- Some Android limits are out of my control: DRM/secure screens stay black, clipboard reads only work while the app is in front, and notifications show only what Android exposes. Details in [docs/SECURITY.md](docs/SECURITY.md).
 
-## Security posture (summary)
+## Documentation
 
-- Explicit user consent for screen capture (system dialog), notification
-  access and accessibility — never silent, never bypassed.
-- Electron: `contextIsolation`, sandbox on, `nodeIntegration` off, strict CSP,
-  allowlisted preload IPC only.
-- ADB via `execFile` arg arrays (no shell strings), serials validated,
-  ADB stays on localhost — never exposed to the internet.
-- Short-lived JWTs, hashed pairing tokens/passwords, rate-limited auth.
-- See [docs/SECURITY.md](docs/SECURITY.md) for the full list.
+[Architecture](docs/ARCHITECTURE.md) · [Protocol](docs/PROTOCOL.md) · [Security](docs/SECURITY.md) · [Android setup](docs/ANDROID_SETUP.md) · [Windows setup](docs/WINDOWS_SETUP.md) · [Backend setup](docs/BACKEND_SETUP.md) · [Build instructions](docs/BUILD_INSTRUCTIONS.md) · [Troubleshooting](docs/TROUBLESHOOTING.md)
+
+## License
+
+MIT for the DroidLink code in this repository (see [LICENSE](LICENSE)). scrcpy is a separate GPL-3.0 program, downloaded separately and not included in this source tree.
