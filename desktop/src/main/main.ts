@@ -231,6 +231,11 @@ function registerIpc(win: BrowserWindow) {
 
   // Multi-connectivity: USB tethering / Wi-Fi / Bluetooth PAN over adb-TCP
   ipcMain.handle(IPC.connPhoneIps, async (_e, a: unknown) => extras.listPhoneIps(str(a, "serial")));
+  ipcMain.handle(IPC.connConnectOnly, async (_e, a: unknown) => extras.connectOnly(str(a, "ip")));
+  ipcMain.handle(IPC.linkRegisterRelay, async (_e, a: unknown) => {
+    const o = a as { serverUrl: string; token: string };
+    return phoneLink.registerRelayToken(str(o.serverUrl, "serverUrl"), str(o.token, "token"));
+  });
   ipcMain.handle(IPC.connConnectTcp, async (_e, a: unknown) => {
     const o = a as { serial: string; ip: string };
     return extras.connectTcp(str(o.serial, "serial"), str(o.ip, "ip"));

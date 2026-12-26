@@ -16,7 +16,7 @@ const app = Fastify({ logger: true });
 // Minimal in-memory rate limit: 100 req/min per IP on auth routes.
 const hits = new Map<string, number[]>();
 app.addHook("preHandler", (req, reply, done) => {
-  if (!req.url.startsWith("/api/auth/")) return done();
+  if (!req.url.startsWith("/api/auth/") && !req.url.startsWith("/api/relay/")) return done();
   const now = Date.now();
   const key = req.ip;
   const list = (hits.get(key) ?? []).filter((t) => now - t < 60_000);

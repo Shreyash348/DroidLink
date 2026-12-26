@@ -54,6 +54,8 @@ export interface DroidLinkApi {
   connBtStatus(): Promise<{ devices: Array<{ name: string; status: string }> }>;
   connNetInfo(): Promise<{ adapters: Array<{ name: string; description: string }>; ips: Array<{ alias: string; ip: string }> }>;
   connBtSettings(): Promise<{ ok: boolean }>;
+  connConnectOnly(ip: string): Promise<{ address: string }>;
+  linkRegisterRelay(serverUrl: string, token: string): Promise<{ ok: boolean }>;
   // apps / notifications / clipboard
   appsList(serial: string): Promise<string[]>;
   appsDetailed(serial: string): Promise<Array<{ pkg: string; label: string; realLabel: boolean }>>;
@@ -122,6 +124,8 @@ const api: DroidLinkApi = {
   connBtStatus: () => ipcRenderer.invoke(IPC.connBtStatus),
   connNetInfo: () => ipcRenderer.invoke(IPC.connNetInfo),
   connBtSettings: () => ipcRenderer.invoke(IPC.connBtSettings),
+  connConnectOnly: (ip) => ipcRenderer.invoke(IPC.connConnectOnly, ip),
+  linkRegisterRelay: (serverUrl, token) => ipcRenderer.invoke(IPC.linkRegisterRelay, { serverUrl, token }),
   appsList: (serial) => ipcRenderer.invoke(IPC.appsList, serial),
   appsDetailed: (serial) => ipcRenderer.invoke(IPC.appsDetailed, serial),
   appsIcon: (serial, pkg) => ipcRenderer.invoke(IPC.appsIcon, { serial, pkg }),

@@ -316,11 +316,15 @@ class ConnectionService : Service() {
     }
 
     // ---- Internet relay via backend signaling ----
+    @Volatile private var lastRelayUrl: String = ""
+
     private fun connectRelay(serverUrl: String) {
         if (relayWs != null) return
+        lastRelayUrl = serverUrl
+        val relayToken = getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_RELAY_TOKEN, null)?.takeIf { it.isNotBlank() } ?: prefsToken
         val base = serverUrl.trim().trimEnd('/')
         val wsUrl = base.replaceFirst("http://", "ws://").replaceFirst("https://", "wss://") +
-            "/ws/signaling?token=${java.net.URLEncoder.encode(prefsToken, "UTF-8")}&deviceId=phone"
+            "/ws/signaling?token=${java.net.URLEncoder.encode(relayToken, "UTF-8")}&deviceId=phone"
         val http = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
         val req = Request.Builder().url(wsUrl).build()
         relayWs = http.newWebSocket(req, object : WebSocketListener() {
@@ -341,7 +345,13 @@ class ConnectionService : Service() {
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
                 LinkState.relayOn.value = false
                 relayWs = null
-                if (running) LinkState.status.value = "Relay failed: ${t.message}"
+                if (running) {
+                    LinkState.status.value = "Relay reconnecting… (${t.message})"
+                    scope.launch {
+                        kotlinx.coroutines.delay(3000)
+                        if (running && relayWs == null && lastRelayUrl.isNotBlank()) connectRelay(lastRelayUrl)
+                    }
+                }
             }
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
                 LinkState.relayOn.value = false
@@ -381,6 +391,7 @@ class ConnectionService : Service() {
         const val PREFS = "droidlink_link"
         const val KEY_TOKEN = "pairing_token"
         const val KEY_SERVER_URL = "server_url"
+        const val KEY_RELAY_TOKEN = "relay_token"
         const val KEY_TRUSTED = "trusted_laptop"
         const val EXTRA_RELAY_URL = "relay_url"
 

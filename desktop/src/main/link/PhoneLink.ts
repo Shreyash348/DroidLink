@@ -98,18 +98,42 @@ export class PhoneLink {
     return this.state;
   }
 
+  /** Registers the relay pairing token hash on the backend (idempotent). */
+  async registerRelayToken(serverUrl: string, token: string): Promise<{ ok: boolean }> {
+    const base = serverUrl.trim().replace(/\/+$/, "");
+    const r = await fetch(`${base}/api/relay/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!r.ok) throw new Error(`relay register failed (${r.status}) — is the backend running at ${base}?`);
+    return { ok: true };
+  }
+
   async connectRelay(serverUrl: string, token: string): Promise<LinkState> {
     this.disconnect();
     const base = serverUrl.trim().replace(/\/+$/, "");
     const wsUrl = base.replace(/^http:\/\//, "ws://").replace(/^https:\/\//, "wss://") +
       `/ws/signaling?token=${encodeURIComponent(token)}&deviceId=laptop`;
-    const ws = new WebSocket(wsUrl);
+    let lastErr: Error | null = null;
+    let ws: WebSocket | null = null;
+    for (let attempt = 1; attempt <= 3 && !ws; attempt++) {
+      try {
+        const cand = new WebSocket(wsUrl);
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error("timeout")), 8000);
+          cand.onopen = () => { clearTimeout(timer); resolve(); };
+          cand.onerror = () => { clearTimeout(timer); reject(new Error("ws error")); };
+        });
+        ws = cand;
+      } catch (e) {
+        lastErr = e instanceof Error ? e : new Error(String(e));
+        await new Promise((r) => setTimeout(r, 1200));
+      }
+    }
+    if (!ws) throw new Error(`relay connect failed after 3 tries (${lastErr?.message}) — check server URL, run “Register token”, and that the backend is reachable from this network.`);
     this.ws = ws;
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("relay connect timed out — is the backend running and the token paired?")), 9000);
-      ws.onopen = () => { clearTimeout(timer); resolve(); };
-      ws.onerror = () => { clearTimeout(timer); reject(new Error("relay WebSocket failed — check server URL/token")); };
-    });
     ws.onmessage = (ev) => {
       try {
         const env = JSON.parse(String(ev.data)) as { type?: string; payload?: Record<string, unknown> };

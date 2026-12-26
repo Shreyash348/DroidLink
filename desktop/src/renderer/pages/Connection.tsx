@@ -72,7 +72,16 @@ export function ConnectionPage() {
       if (n) setNet(n);
     } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
   };
+  const [relayToken, setRelayToken] = useState("");
+  const [savedWifiIp, setSavedWifiIp] = useState(() => { try { return localStorage.getItem("droidlink-wifi-ip") ?? ""; } catch { return ""; } });
   useEffect(() => { void loadIfaces(); void loadBtNet(); /* eslint-disable-next-line */ }, [anyDevice?.serial]);
+  // Auto-detect transports appearing later (e.g. Bluetooth PAN joined in Windows settings)
+  useEffect(() => {
+    if (!anyDevice) return;
+    const t = setInterval(() => { void loadIfaces(); void loadBtNet(); }, 5000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [anyDevice?.serial]);
   useEffect(() => { if (anyDevice && ifs.length === 0) void loadIfaces(); /* eslint-disable-next-line */ }, [anyDevice?.serial]);
 
   const connectVia = (iface: PhoneInterface, label: string) => () => void act(async () => {
@@ -80,6 +89,7 @@ export function ConnectionPage() {
     if (!serial) throw new Error("no device to enable adb-TCP on (connect USB once first, or dial the mode from an existing Wi-Fi session)");
     const r = await window.droidlink?.connConnectTcp(serial, iface.ip);
     if (!r) throw new Error("bridge unavailable");
+    if (iface.kind === "wifi") { try { localStorage.setItem("droidlink-wifi-ip", iface.ip); } catch { /* noop */ } setSavedWifiIp(iface.ip); }
     setMsg(`Connected via ${label} at ${r.address} — mirroring/files/control now run over ${label}.`);
   });
 
@@ -133,6 +143,14 @@ export function ConnectionPage() {
             <button className="btn btn-primary" disabled={!byKind("wifi") || busy} onClick={byKind("wifi") ? connectVia(byKind("wifi")!, "Wi-Fi") : undefined}>
               Connect over Wi-Fi{byKind("wifi") ? ` (${byKind("wifi")!.ip})` : ""}
             </button>
+            {savedWifiIp && (
+              <button className="btn" disabled={busy}
+                onClick={() => void act(async () => {
+                  const r = await window.droidlink?.connConnectOnly(savedWifiIp);
+                  if (!r) throw new Error("bridge unavailable");
+                  setMsg(`Reconnected Wi-Fi at ${r.address}.`);
+                })}>Reconnect saved Wi-Fi ({savedWifiIp})</button>
+            )}
             <button className="btn" disabled={busy || !wifiConnected}
               onClick={() => void act(async () => {
                 const addr = devices.find((d) => d.connectionType === "wifi")?.serial;
@@ -166,6 +184,16 @@ export function ConnectionPage() {
             <li>Press <b>Refresh</b> — the phone's <span className="font-mono text-xs">bnep0</span> IP appears here, then connect.</li>
           </ol>
           <div className="flex gap-2 mt-3 flex-wrap">
+            <button className="btn btn-primary" disabled={busy || !anyDevice} onClick={() => void act(async () => {
+              const fresh = await window.droidlink?.connPhoneIps(anyDevice!.serial) ?? [];
+              setIfs(fresh);
+              const bt2 = fresh.find((i) => i.kind === "bluetooth");
+              if (bt2) await connectVia(bt2, "Bluetooth PAN")();
+              else {
+                await window.droidlink?.connBtSettings();
+                setMsg("Bluetooth settings opened — join the phone's Personal Area Network (Access Point), keep Bluetooth tethering ON, then this page auto-detects bt-pan within ~5 s. Press Connect over Bluetooth when it appears.");
+              }
+            })}><BtIcon size={13} /> Setup & connect Bluetooth</button>
             <button className="btn" disabled={busy} onClick={() => void act(async () => { await window.droidlink?.connBtSettings(); })}><Settings2 size={13} /> Open Bluetooth settings</button>
             <button className="btn" disabled={busy} onClick={() => void Promise.all([loadBtNet(), loadIfaces()])}><RefreshCw size={13} /> Refresh</button>
             {btIf && (
@@ -221,11 +249,33 @@ export function ConnectionPage() {
         </Card>
 
         <div className="card p-5">
-          <div className="font-medium">Remote (Internet)</div>
-          <div className="text-xs mt-1" style={{ color: "var(--color-dim)" }}>
-            Signaling backend is live (/ws/signaling, JWT-authenticated, protocol-validated) with STUN/TURN config in
-            docker-compose. Native Android WebRTC streaming (mirroring across networks without ADB/scrcpy) is the remaining Phase 8 step.
+          <div className="flex items-center gap-3">
+            <SmartphoneIcon size={20} style={{ color: "var(--color-accent)" }} />
+            <div>
+              <div className="font-medium">Mobile network / Internet (anywhere)</div>
+              <div className="text-xs" style={{ color: "var(--color-dim)" }}>
+                Works from mobile data or any network once both sides reach the backend. Setup once:
+              </div>
+            </div>
           </div>
+          <ol className="list-decimal ml-5 mt-3 space-y-1 text-sm" style={{ color: "#c3cedd" }}>
+            <li>Run the backend (laptop: <span className="font-mono text-xs">npm run dev:backend</span>, or your server/VPS) and note its URL.</li>
+            <li>Pick a long relay token here → <b>Register token</b>. Enter the <b>same token</b> in the phone app (Connect → Internet → Relay token).</li>
+            <li>Phone: tap <b>Start + connect relay</b>. Laptop: <b>Connect via Internet relay</b> (Phone App Link card above) + Share screen. Both auto-reconnect.</li>
+          </ol>
+          <div className="flex gap-2 mt-3 flex-wrap items-center">
+            <input className="btn font-mono text-xs" style={{ cursor: "text", width: 230 }} placeholder="backend URL e.g. http://192.168.0.100:8787" value={linkServer} onChange={(e) => setLinkServer(e.target.value)} />
+            <input className="btn font-mono text-xs" style={{ cursor: "text", width: 230 }} placeholder="relay token (16+ chars, same on phone)" value={relayToken} onChange={(e) => setRelayToken(e.target.value)} />
+            <button className="btn" disabled={busy || relayToken.length < 16 || !linkServer}
+              onClick={() => void act(async () => {
+                const r = await window.droidlink?.linkRegisterRelay(linkServer, relayToken);
+                if (!r?.ok) throw new Error("register failed");
+                setMsg("Relay token registered on backend. Enter the same token + URL in the phone app, tap Start + connect relay there, then Connect via Internet relay above.");
+              })}>Register token</button>
+          </div>
+          <p className="text-[11px] mt-2" style={{ color: "var(--color-dim)" }}>
+            Honest limits: over mobile data the laptop screen streams as ~1 fps JPEG frames and native phone video is LAN/USB/fastest; secure/DRM screens stay black (OS rule). Backend must be reachable from the phone's network (public IP/port-forward/VPS for true anywhere use).
+          </p>
         </div>
 
         {msg && <p className="text-sm" style={{ color: "var(--color-ok)" }}>{msg}</p>}

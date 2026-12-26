@@ -27,6 +27,17 @@ const publicDevice = (d: (typeof db.devices extends Map<string, infer V> ? V : n
 });
 
 export async function registerRoutes(app: FastifyInstance) {
+  // Relay bootstrap: registering a pairing token (min 16 chars) stores only
+  // its SHA-256 hash so phone/laptop can authenticate to /ws/signaling over
+  // the internet (mobile data / different networks). Rate-limited like auth.
+  app.post("/api/relay/register", async (req, reply) => {
+    const body = z.object({ token: z.string().min(16).max(256) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: "token must be 16-256 chars" });
+    const hash = createHash("sha256").update(body.data.token).digest("hex");
+    if (!db.pairingTokens.has(hash)) db.pairingTokens.set(hash, "relay-device");
+    return { ok: true };
+  });
+
   app.post("/api/auth/register", async (req, reply) => {
     const body = credentials.safeParse(req.body);
     if (!body.success) return reply.code(400).send({ error: "invalid body", issues: body.error.issues });

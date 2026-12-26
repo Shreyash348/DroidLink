@@ -163,10 +163,22 @@ export class DeviceExtras {
     const serial = DeviceExtras.serial(serialRaw);
     if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) throw new Error("invalid IP address");
     await this.run(["-s", serial, "tcpip", "5555"]);
-    await new Promise((r) => setTimeout(r, 1200));
-    const out = await this.run(["connect", `${ip}:5555`]);
-    if (!/connected/i.test(out))
-      throw new Error(`adb connect to ${ip}:5555: ${out.trim()} — check the phone for an "Allow USB debugging" prompt and tap Allow (tick "Always allow"), then try again.`);
+    await new Promise((r) => setTimeout(r, 1500));
+    let lastOut = "";
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      lastOut = await this.run(["connect", `${ip}:5555`]).catch((e) => String(e));
+      if (/connected/i.test(lastOut)) return { address: `${ip}:5555` };
+      await new Promise((r) => setTimeout(r, 1200));
+    }
+    throw new Error(`adb connect to ${ip}:5555: ${lastOut.trim()} — check the phone for an "Allow USB debugging" prompt and tap Allow (tick "Always allow"), then try again.`);
+  }
+
+  /** Reconnect adb-TCP to a previously used IP without switching modes
+   *  (Wi-Fi/tether/BT addresses stay valid while the network is up). */
+  async connectOnly(ip: string): Promise<{ address: string }> {
+    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) throw new Error("invalid IP address");
+    const out = await this.run(["connect", `${ip}:5555`]).catch((e) => String(e));
+    if (!/connected/i.test(out)) throw new Error(`adb connect ${ip}:5555: ${out.trim()}`);
     return { address: `${ip}:5555` };
   }
 
@@ -204,12 +216,11 @@ export class DeviceExtras {
   async connectWifi(serialRaw: string): Promise<{ address: string }> {
     const serial = DeviceExtras.serial(serialRaw);
     const ip = await this.phoneIp(serial);
-    await this.run(["-s", serial, "tcpip", "5555"]);
-    await new Promise((r) => setTimeout(r, 1200));
-    const out = await this.run(["connect", `${ip}:5555`]);
-    if (!/connected/i.test(out))
-      throw new Error(`adb connect: ${out.trim()} — check the phone for an "Allow USB debugging" prompt and tap Allow (tick "Always allow"), then try again.`);
-    return { address: `${ip}:5555` };
+    try {
+      return await this.connectTcp(serial, ip);
+    } catch {
+      return this.connectTcp(serial, ip); // one clean retry (adbd sometimes needs a second tcpip switch)
+    }
   }
 
   /** Wireless Debugging pairing (phone shows IP:pairing-port + 6-digit code

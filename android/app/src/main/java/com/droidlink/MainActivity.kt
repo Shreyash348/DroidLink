@@ -188,6 +188,7 @@ private fun ConnectTab(onStartListening: (String?) -> Unit, onStopListening: () 
     var token by remember { mutableStateOf(prefs.getString(ConnectionService.KEY_TOKEN, "") ?: "") }
     var laptopName by remember { mutableStateOf(prefs.getString(ConnectionService.KEY_TRUSTED, "") ?: "") }
     var serverUrl by remember { mutableStateOf(prefs.getString(ConnectionService.KEY_SERVER_URL, "") ?: "") }
+    var relayToken by remember { mutableStateOf(prefs.getString(ConnectionService.KEY_RELAY_TOKEN, "") ?: "") }
     val ip = remember { phoneIp(ctx) }
 
     Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -222,9 +223,12 @@ private fun ConnectTab(onStartListening: (String?) -> Unit, onStopListening: () 
                 Text("3 · Internet (any network)", style = MaterialTheme.typography.titleSmall)
                 Text("Relay through your DroidLink backend (the laptop must run it, or your deployed server). Encrypted WebSocket, token-authed.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(serverUrl, { serverUrl = it }, label = { Text("Backend URL e.g. http://1.2.3.4:8787") }, singleLine = true)
+                OutlinedTextField(relayToken, { relayToken = it }, label = { Text("Relay token (same as laptop entered)") }, singleLine = true)
+                Text("Works on mobile data / any network once the backend is reachable. The laptop registers this token once (Connection Manager → Mobile/Internet), then both sides auto-reconnect.", style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
-                        prefs.edit().putString(ConnectionService.KEY_SERVER_URL, serverUrl).apply()
+                        prefs.edit().putString(ConnectionService.KEY_SERVER_URL, serverUrl)
+                            .putString(ConnectionService.KEY_RELAY_TOKEN, relayToken).apply()
                         onStartListening(serverUrl.ifBlank { null })
                     }) { Text("Start + connect relay") }
                     OutlinedButton(onClick = onStopListening) { Text("Stop") }

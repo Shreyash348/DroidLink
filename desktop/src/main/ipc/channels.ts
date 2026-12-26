@@ -40,6 +40,8 @@ export const IPC = {
   connBtStatus: "droidlink:conn:bt-status",
   connBtSettings: "droidlink:conn:bt-settings",
   connNetInfo: "droidlink:conn:net-info",
+  connConnectOnly: "droidlink:conn:connect-only",
+  linkRegisterRelay: "droidlink:link:register-relay",
   // Phase 7 extras + clipboard (Windows side via Electron clipboard)
   appsList: "droidlink:apps:list",
   appsDetailed: "droidlink:apps:detailed",
