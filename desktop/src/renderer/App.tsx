@@ -3,7 +3,7 @@ import {
   Bell, ClipboardPaste, FolderSync, History, LayoutDashboard, MonitorSmartphone,
   Puzzle, Satellite, Settings as SettingsIcon, Smartphone, Usb, Wifi, Cable,
 } from "lucide-react";
-import { useStore, type Page } from "./stores/devices";
+import { useStore, groupDevices, type Page } from "./stores/devices";
 import { Dashboard } from "./pages/Dashboard";
 import { Placeholder } from "./pages/Placeholder";
 import { DeviceInfoPage } from "./pages/DeviceInfo";
@@ -34,7 +34,7 @@ const PHASES: Partial<Record<Page, { phase: string; description: string }>> = {
 export default function App() {
   const { page, setPage, devices, adb, init } = useStore();
   useEffect(() => { init(); }, [init]);
-  const connected = devices.filter((d) => d.state === "device").length;
+  const connected = groupDevices(devices).filter((g) => g.primary.state === "device").length;
 
   return (
     <div className="flex h-full">

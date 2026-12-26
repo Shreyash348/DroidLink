@@ -68,6 +68,9 @@ export const FileChunkPayload = z.object({
 export type DeviceConnectionType = "usb" | "wifi" | "internet";
 export interface DeviceInfo {
   serial: string;
+  /** Hardware serial (ro.serialno) — identical across USB/Wi-Fi/tether
+   *  transports of the same phone; used to group transports into one device. */
+  hardwareSerial?: string;
   model: string;
   manufacturer: string;
   androidVersion: string;

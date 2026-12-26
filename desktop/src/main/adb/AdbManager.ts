@@ -85,7 +85,8 @@ export class AdbManager {
   async readDeviceInfo(serialRaw: string): Promise<Partial<DeviceInfo>> {
     const serial = this.assertSerial(serialRaw);
     const getprop = async (key: string) => (await this.run(["-s", serial, "shell", "getprop", key])).trim();
-    const [model, manufacturer, release, sdk, batteryOut, dfOut, sizeOut] = await Promise.all([
+    const [hwSerial, model, manufacturer, release, sdk, batteryOut, dfOut, sizeOut] = await Promise.all([
+      getprop("ro.serialno").catch(() => ""),
       getprop("ro.product.model").catch(() => ""),
       getprop("ro.product.manufacturer").catch(() => ""),
       getprop("ro.build.version.release").catch(() => ""),
@@ -98,6 +99,7 @@ export class AdbManager {
     const storage = parseStorage(dfOut);
     const size = parseSizeDump(sizeOut);
     return {
+      hardwareSerial: hwSerial || undefined,
       model: model || undefined,
       manufacturer,
       androidVersion: release,

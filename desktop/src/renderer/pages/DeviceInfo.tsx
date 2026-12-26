@@ -1,9 +1,9 @@
 import { Smartphone } from "lucide-react";
-import { useStore, fmtBytes } from "../stores/devices";
+import { useStore, fmtBytes, groupDevices } from "../stores/devices";
 
 export function DeviceInfoPage() {
   const devices = useStore((s) => s.devices);
-  const authorized = devices.filter((d) => d.state === "device");
+  const authorized = groupDevices(devices).filter((g) => g.primary.state === "device").map((g) => g.primary);
   if (authorized.length === 0) {
     return (
       <div>

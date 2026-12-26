@@ -1,6 +1,10 @@
 import { Battery, BatteryCharging, Cable, Cpu, HardDrive, MonitorSmartphone, RefreshCw, Smartphone, Usb, Wifi } from "lucide-react";
-import { useStore, fmtBytes } from "../stores/devices";
+import { useStore, fmtBytes, groupDevices, type DeviceGroup } from "../stores/devices";
 import type { DeviceInfo } from "@droidlink/shared";
+
+function transportLabel(t: DeviceInfo): string {
+  return t.connectionType === "usb" ? "USB" : `TCP ${t.serial}`;
+}
 
 function stateColor(d: DeviceInfo) {
   if (d.state === "device") return "var(--color-ok)";
@@ -14,7 +18,8 @@ function stateLabel(d: DeviceInfo) {
   return "Unknown state";
 }
 
-function DeviceCard({ d }: { d: DeviceInfo }) {
+function DeviceCard({ group }: { group: DeviceGroup }) {
+  const d = group.primary;
   const setPage = useStore((s) => s.setPage);
   const storagePct = d.storageTotalBytes ? Math.round(((d.storageTotalBytes - (d.storageFreeBytes ?? 0)) / d.storageTotalBytes) * 100) : null;
   return (
@@ -29,7 +34,11 @@ function DeviceCard({ d }: { d: DeviceInfo }) {
             <div className="text-xs" style={{ color: "var(--color-dim)" }}>
               {d.manufacturer || "Android"} · Android {d.androidVersion || "—"}{d.apiLevel ? ` (API ${d.apiLevel})` : ""}
             </div>
-            <div className="text-xs mt-0.5" style={{ color: "var(--color-dim)" }}>Serial {d.serial}</div>
+            <div className="text-xs mt-0.5" style={{ color: "var(--color-dim)" }}>
+              {group.transports.length > 1
+                ? <>1 phone · {group.transports.length} transports: {group.transports.map(transportLabel).join(" · ")}</>
+                : <>Serial {d.serial}</>}
+            </div>
           </div>
         </div>
         <span className="flex items-center gap-1.5 text-xs font-medium">
@@ -127,7 +136,7 @@ export function Dashboard() {
         </div>
       ) : (
         <div className="grid gap-4 mt-5" style={{ gridTemplateColumns: "repeat(auto-fill,minmax(420px,1fr))" }}>
-          {devices.map((d) => <DeviceCard key={d.serial} d={d} />)}
+          {groupDevices(devices).map((g) => <DeviceCard key={g.key} group={g} />)}
         </div>
       )}
     </div>

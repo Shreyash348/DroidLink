@@ -43,6 +43,25 @@ export const useStore = create<State>((set, get) => ({
   },
 }));
 
+/** Groups adb transports of the same physical phone (matched by hardware
+ *  serial) into one device. Primary = USB if present, else first authorized. */
+export interface DeviceGroup { key: string; primary: DeviceInfo; transports: DeviceInfo[] }
+export function groupDevices(devices: DeviceInfo[]): DeviceGroup[] {
+  const map = new Map<string, DeviceInfo[]>();
+  for (const d of devices) {
+    const key = d.hardwareSerial || d.serial;
+    if (!map.has(key)) map.set(key, []);
+    map.get(key)!.push(d);
+  }
+  return [...map.entries()].map(([key, transports]) => {
+    const primary =
+      transports.find((t) => t.connectionType === "usb" && t.state === "device") ??
+      transports.find((t) => t.state === "device") ??
+      transports[0]!;
+    return { key, primary, transports };
+  });
+}
+
 export function fmtBytes(n?: number): string {
   if (n == null) return "—";
   if (n < 1024) return `${n} B`;
