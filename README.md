@@ -4,6 +4,8 @@ I built DroidLink because I wanted to control my Android phone from my Windows l
 
 There are three parts: a Windows app, an Android app, and a small backend for pairing and internet relay. It also works the other way round — the phone app can show your laptop's screen and control it.
 
+**Status: beta.** I use this daily on my own phone, but it's not finished software yet — expect rough edges and the odd bug, especially with Bluetooth and the newer native video streaming. If something breaks, an issue with your phone model and Android version helps a lot.
+
 ## Downloads
 
 You don't need to build anything. Grab the files from the [latest release](https://github.com/Shreyash348/DroidLink/releases):
