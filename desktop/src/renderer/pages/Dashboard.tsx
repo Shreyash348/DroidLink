@@ -1,4 +1,5 @@
-import { Battery, BatteryCharging, Cable, Cpu, HardDrive, MonitorSmartphone, RefreshCw, Smartphone, Usb, Wifi } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Battery, BatteryCharging, Cable, Cpu, FolderSync, HardDrive, MonitorSmartphone, Puzzle, RefreshCw, Smartphone, Usb, Wifi } from "lucide-react";
 import { useStore, fmtBytes, groupDevices, type DeviceGroup } from "../stores/devices";
 import type { DeviceInfo } from "@droidlink/shared";
 
@@ -92,7 +93,7 @@ function DeviceCard({ group }: { group: DeviceGroup }) {
 }
 
 export function Dashboard() {
-  const { devices, adb, error, loading, refresh } = useStore();
+  const { devices, adb, error, loading, refresh, setPage } = useStore();
   return (
     <div>
       <div className="flex items-center justify-between">
@@ -110,6 +111,13 @@ export function Dashboard() {
           {error}
         </div>
       )}
+
+      <div className="flex flex-wrap gap-2 mt-4">
+        <button className="btn btn-primary" onClick={() => setPage("mirror")}><MonitorSmartphone size={15} /> Mirror & Control</button>
+        <button className="btn" onClick={() => setPage("files")}><FolderSync size={15} /> Files</button>
+        <button className="btn" onClick={() => setPage("apps")}><Puzzle size={15} /> Apps</button>
+        <button className="btn" onClick={() => setPage("connection")}><Cable size={15} /> Connect / Pairing</button>
+      </div>
 
       {loading && devices.length === 0 ? (
         <div className="card p-10 mt-5 text-center text-sm" style={{ color: "var(--color-dim)" }}>

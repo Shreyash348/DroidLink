@@ -128,6 +128,28 @@ export function parseIpAddr(out: string): PhoneInterface[] {
   return results;
 }
 
+/** Extracts the foreground package from `dumpsys activity activities`. */
+export function parseTopActivity(out: string): string | null {
+  const m = /topResumedActivity=[^\n]*?\s([A-Za-z0-9._]+)\//.exec(out) ?? /mResumedActivity=[^\n]*?\s([A-Za-z0-9._]+)\//.exec(out);
+  return m ? m[1]! : null;
+}
+
+/** Default sensitive-app patterns (package substrings): payment, banking,
+ *  wallet, password-manager and authenticator apps. Users can extend the
+ *  list in Settings; matching is substring-based on the package name. */
+export const DEFAULT_SENSITIVE_PATTERNS = [
+  "pay", "bank", "wallet", "upi", "bhim", "phonepe", "paytm", "one97",
+  "cred", "slice", "fampay", "jupiter", "tez", "gpay", "crypto",
+  "password", "keeper", "bitwarden", "1password", "lastpass", "authy", "authenticator",
+];
+
+export function isSensitivePackage(pkg: string | null, extraPatterns: string[] = []): boolean {
+  if (!pkg) return false;
+  const hay = pkg.toLowerCase();
+  const patterns = [...DEFAULT_SENSITIVE_PATTERNS, ...extraPatterns.map((p) => p.toLowerCase())];
+  return patterns.some((p) => p && hay.includes(p));
+}
+
 export function parseSizeDump(out: string): { width?: number; height?: number } {
   const m = /Override size:\s*(\d+)x(\d+)/.exec(out) ?? /Physical size:\s*(\d+)x(\d+)/.exec(out);
   return m ? { width: parseInt(m[1], 10), height: parseInt(m[2], 10) } : {};

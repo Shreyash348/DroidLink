@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { writeFile } from "node:fs/promises";
 import { AdbManager } from "./AdbManager.js";
-import { parsePackages, parseNotifications, parseIpAddr, prettyAppName, type ParsedNotification, type PhoneInterface } from "./parse.js";
+import { parsePackages, parseNotifications, parseIpAddr, parseTopActivity, prettyAppName, type ParsedNotification, type PhoneInterface } from "./parse.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -193,6 +193,23 @@ export class DeviceExtras {
     return stdout as Buffer;
   }
 
+  /** One-time grant so the phone app can toggle ADB_ENABLED itself during
+   *  native sharing (tutoring apps often refuse to open with debugging on). */
+  async grantSecureSettings(serialRaw: string): Promise<void> {
+    const serial = DeviceExtras.serial(serialRaw);
+    await this.run(["-s", serial, "shell", "pm", "grant", "com.droidlink", "android.permission.WRITE_SECURE_SETTINGS"])
+      .catch(() => "");
+  }
+
+  /** Toggle USB debugging from the desktop via shell settings (shell user
+   *  can write global settings even where pm-granting the app is blocked).
+   *  Turning it off drops the ADB session — do this right before native
+   *  (MediaProjection) sharing, which itself needs no ADB. */
+  async setAdbEnabled(serialRaw: string, on: boolean): Promise<void> {
+    const serial = DeviceExtras.serial(serialRaw);
+    await this.run(["-s", serial, "shell", "settings", "put", "global", "adb_enabled", on ? "1" : "0"]);
+  }
+
   /** adb forward tcp:<local> -> device tcp:<remote> (USB link to phone app). */
   async forwardPort(serialRaw: string, local: number, remote: number): Promise<void> {
     const serial = DeviceExtras.serial(serialRaw);
@@ -200,6 +217,13 @@ export class DeviceExtras {
   }
   async removeForward(local: number): Promise<void> {
     await this.run(["forward", "--remove", `tcp:${local}`]).catch(() => "");
+  }
+
+  /** Package of the currently foreground activity (for sensitive-app shield). */
+  async foregroundPackage(serialRaw: string): Promise<string | null> {
+    const serial = DeviceExtras.serial(serialRaw);
+    const out = await this.run(["-s", serial, "shell", "dumpsys", "activity", "activities"], 20_000, 4_000_000);
+    return parseTopActivity(out);
   }
 
   /** Phone's primary Wi-Fi IP via the default route (wlan0). */

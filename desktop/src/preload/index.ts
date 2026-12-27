@@ -55,6 +55,7 @@ export interface DroidLinkApi {
   connNetInfo(): Promise<{ adapters: Array<{ name: string; description: string }>; ips: Array<{ alias: string; ip: string }> }>;
   connBtSettings(): Promise<{ ok: boolean }>;
   connConnectOnly(ip: string): Promise<{ address: string }>;
+  connSetAdb(serial: string, on: boolean): Promise<{ ok: boolean }>;
   linkRegisterRelay(serverUrl: string, token: string): Promise<{ ok: boolean }>;
   // apps / notifications / clipboard
   appsList(serial: string): Promise<string[]>;
@@ -71,6 +72,8 @@ export interface DroidLinkApi {
   onLinkChanged(cb: (s: LinkState) => void): () => void;
   onLinkFrame(cb: (f: { dataB64: string; key: boolean }) => void): () => void;
   linkSendClipboard(text: string): Promise<{ ok: boolean }>;
+  onSensitiveChanged(cb: (s: { sensitive: boolean; pkg: string | null }) => void): () => void;
+  sensitiveSetList(list: string[]): Promise<{ ok: boolean }>;
   linkRequestKeyframe(): Promise<{ ok: boolean }>;
   clipboardRead(): Promise<string>;
   clipboardWrite(text: string): Promise<{ ok: boolean }>;
@@ -125,6 +128,7 @@ const api: DroidLinkApi = {
   connNetInfo: () => ipcRenderer.invoke(IPC.connNetInfo),
   connBtSettings: () => ipcRenderer.invoke(IPC.connBtSettings),
   connConnectOnly: (ip) => ipcRenderer.invoke(IPC.connConnectOnly, ip),
+  connSetAdb: (serial, on) => ipcRenderer.invoke(IPC.connSetAdb, { serial, on }),
   linkRegisterRelay: (serverUrl, token) => ipcRenderer.invoke(IPC.linkRegisterRelay, { serverUrl, token }),
   appsList: (serial) => ipcRenderer.invoke(IPC.appsList, serial),
   appsDetailed: (serial) => ipcRenderer.invoke(IPC.appsDetailed, serial),
@@ -149,6 +153,12 @@ const api: DroidLinkApi = {
   },
   linkSendClipboard: (text) => ipcRenderer.invoke(IPC.linkSendClipboard, text),
   linkRequestKeyframe: () => ipcRenderer.invoke(IPC.linkRequestKeyframe),
+  onSensitiveChanged: (cb) => {
+    const listener = (_e: unknown, s: { sensitive: boolean; pkg: string | null }) => cb(s);
+    ipcRenderer.on(IPC.sensitiveChanged, listener as never);
+    return () => ipcRenderer.removeListener(IPC.sensitiveChanged, listener as never);
+  },
+  sensitiveSetList: (list) => ipcRenderer.invoke(IPC.sensitiveSetList, JSON.stringify(list)),
   clipboardRead: () => ipcRenderer.invoke(IPC.clipboardRead),
   clipboardWrite: (text) => ipcRenderer.invoke(IPC.clipboardWrite, text),
 };

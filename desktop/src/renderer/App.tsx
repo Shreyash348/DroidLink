@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import {
   Bell, ClipboardPaste, FolderSync, History, LayoutDashboard, MonitorSmartphone,
   Puzzle, Satellite, Settings as SettingsIcon, Smartphone, Usb, Wifi, Cable,
@@ -8,7 +8,7 @@ import { Dashboard } from "./pages/Dashboard";
 import { Placeholder } from "./pages/Placeholder";
 import { DeviceInfoPage } from "./pages/DeviceInfo";
 import { ConnectionPage } from "./pages/Connection";
-import { SettingsPage } from "./pages/Settings";
+import { SettingsPage, readPinRecord, sha256Hex } from "./pages/Settings";
 import { MirrorPage } from "./pages/Mirror";
 import { FilesPage } from "./pages/Files";
 import { ClipboardPage, NotificationsPage, AppsPage, HistoryPage } from "./pages/Extras";
@@ -31,9 +31,54 @@ const PHASES: Partial<Record<Page, { phase: string; description: string }>> = {
   // This map is retained only as a fallback for future pages.
 };
 
+function PinGate({ onUnlock }: { onUnlock: () => void }) {
+  const [pin, setPin] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const submit = async () => {
+    const rec = readPinRecord();
+    if (!rec) { onUnlock(); return; }
+    const hash = await sha256Hex(rec.salt + pin);
+    if (hash === rec.hash) {
+      try { sessionStorage.setItem("droidlink.unlocked", "1"); } catch { /* noop */ }
+      onUnlock();
+    } else {
+      setErr("Wrong PIN");
+      setPin("");
+    }
+  };
+  return (
+    <div className="h-full flex items-center justify-center" style={{ background: "var(--color-ink)" }}>
+      <div className="card p-6 w-[320px] text-center">
+        <div className="font-semibold text-lg">DroidLink is locked</div>
+        <p className="text-xs mt-1" style={{ color: "var(--color-dim)" }}>Enter your PIN to open the app.</p>
+        <input
+          autoFocus type="password" inputMode="numeric" value={pin}
+          onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+          onKeyDown={(e) => { if (e.key === "Enter") void submit(); }}
+          className="btn w-full justify-center font-mono text-center mt-4" style={{ cursor: "text" }} placeholder="PIN"
+        />
+        {err && <p className="text-xs mt-2" style={{ color: "var(--color-bad)" }}>{err}</p>}
+        <button className="btn btn-primary w-full justify-center mt-3" disabled={!pin} onClick={() => void submit()}>Unlock</button>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   const { page, setPage, devices, adb, init } = useStore();
+  const [unlocked, setUnlocked] = useState(() => {
+    try { return !readPinRecord() || sessionStorage.getItem("droidlink.unlocked") === "1"; } catch { return true; }
+  });
   useEffect(() => { init(); }, [init]);
+  useEffect(() => {
+    // apply the saved sensitive-apps list to the main-process shield on startup
+    try {
+      const raw = localStorage.getItem("droidlink.sensitive") ?? "";
+      const list = raw.split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
+      if (list.length) void window.droidlink?.sensitiveSetList(list).catch(() => undefined);
+    } catch { /* noop */ }
+  }, []);
+  if (!unlocked) return <PinGate onUnlock={() => setUnlocked(true)} />;
   const connected = groupDevices(devices).filter((g) => g.primary.state === "device").length;
 
   return (

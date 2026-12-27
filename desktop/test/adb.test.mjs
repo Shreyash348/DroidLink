@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseDevicesOutput, parseBattery, parseStorage, parseSizeDump, parseLsLa, parsePackages, parseNotifications, parseIpAddr, prettyAppName } from "../dist/main/adb/parse.js";
+import { parseDevicesOutput, parseBattery, parseStorage, parseSizeDump, parseLsLa, parsePackages, parseNotifications, parseIpAddr, prettyAppName, parseTopActivity, isSensitivePackage } from "../dist/main/adb/parse.js";
 
 test("parseDevicesOutput handles authorized + unauthorized", () => {
   const out = "List of devices attached\nR58M30ABCDE\tdevice usb:1-2 product:redfin model:Pixel_5 device:redfin transport_id:1\nRZ8A123\tunauthorized usb:1-3\n\n";
@@ -59,6 +59,17 @@ test("prettyAppName turns package addresses into display names", () => {
   assert.equal(prettyAppName("com.heytap.browser"), "Heytap Browser");
   assert.equal(prettyAppName("com.google.android.youtube"), "Youtube");
   assert.equal(prettyAppName("advanced.scientific.calculator.calc991.plus"), "Scientific Calculator Calc991");
+});
+
+test("parseTopActivity + sensitive shield patterns", () => {
+  const out = "    topResumedActivity=ActivityRecord{abc u0 co.diy14.ewmps/co.classplus.app.ui.student.home.StudentHomeActivity t488}\n";
+  assert.equal(parseTopActivity(out), "co.diy14.ewmps");
+  assert.equal(isSensitivePackage("com.phonepe.app"), true);
+  assert.equal(isSensitivePackage("net.one97.paytm"), true);
+  assert.equal(isSensitivePackage("com.miui.passwords"), true);
+  assert.equal(isSensitivePackage("co.diy14.ewmps"), false);
+  assert.equal(isSensitivePackage("com.example.mybankapp"), true);
+  assert.equal(isSensitivePackage(null), false);
 });
 
 test("parseSizeDump prefers Override size", () => {

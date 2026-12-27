@@ -198,8 +198,25 @@ class ConnectionService : Service() {
     /** Native phone-screen capture (Phase 3): MediaProjection consent has
      *  already been granted by the user in the system dialog. Encodes H.264
      *  (Annex-B) and streams base64 frames to the laptop over the link. */
+    @Volatile private var adbWasOn: Boolean? = null
+
+    /** Many tutoring/exam apps refuse to open while USB debugging is on.
+     *  If the user granted WRITE_SECURE_SETTINGS once over ADB (desktop does
+     *  this automatically on first USB link), native sharing can switch
+     *  ADB_ENABLED off for the session and restore it afterwards. Native
+     *  sharing needs no adbd, so the link keeps working. */
+    private fun setAdbEnabled(on: Boolean) {
+        try {
+            android.provider.Settings.Global.putInt(contentResolver, android.provider.Settings.Global.ADB_ENABLED, if (on) 1 else 0)
+        } catch (_: Exception) { /* permission not granted yet — user toggles manually */ }
+    }
+
     fun startCapture(resultCode: Int, data: Intent) {
         if (captureRunning) return
+        try {
+            val wasOn = android.provider.Settings.Global.getInt(contentResolver, android.provider.Settings.Global.ADB_ENABLED, 0) == 1
+            if (wasOn) { adbWasOn = true; setAdbEnabled(false) }
+        } catch (_: Exception) {}
         // Android 14+ SecurityException unless a mediaProjection-type FGS is
         // already running in this app process — start ScreenCaptureService
         // (declared type mediaProjection, shows its own notification) first.
@@ -298,6 +315,7 @@ class ConnectionService : Service() {
 
     fun stopCapture() {
         captureRunning = false
+        if (adbWasOn == true) { setAdbEnabled(true); adbWasOn = null }
         try { stopService(Intent(this, ScreenCaptureService::class.java)) } catch (_: Exception) {}
         LinkState.capturing.value = false
         try { virtualDisplay?.release() } catch (_: Exception) {}

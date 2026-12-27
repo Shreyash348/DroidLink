@@ -93,6 +93,21 @@ export function ConnectionPage() {
     setMsg(`Connected via ${label} at ${r.address} — mirroring/files/control now run over ${label}.`);
   });
 
+  // Enter in the pairing-code / IP boxes connects immediately (IP if typed, else USB).
+  const connectByIpBtn = () => act(async () => {
+    const r = await window.droidlink?.linkConnectTcp(linkIp.trim(), linkToken.trim());
+    if (!r) throw new Error("bridge unavailable");
+    setMsg("Phone app connected over LAN/tether/BT-PAN IP.");
+  });
+  const connectByUsbBtn = () => act(async () => {
+    if (!usbDevice) throw new Error("No USB device detected — plug the cable in (debugging on), or type the phone IP and press Enter.");
+    const r = await window.droidlink?.linkConnectTcp("127.0.0.1", linkToken.trim(), usbDevice.serial);
+    if (!r) throw new Error("bridge unavailable");
+    setMsg("Phone app connected over USB (adb forward).");
+  });
+  const submitLink = () => { if (linkIp.trim()) void connectByIpBtn(); else void connectByUsbBtn(); };
+  const onEnter = (e: React.KeyboardEvent) => { if (e.key === "Enter") { e.preventDefault(); submitLink(); } };
+
   const rndisAdapter = net?.adapters.find((a) => /Remote NDIS|RNDIS/i.test(a.description));
   const btIf = byKind("bluetooth");
 
@@ -223,14 +238,17 @@ export function ConnectionPage() {
           badge={link?.connected ? `Connected (${link.transport})` : "Not connected"}>
           <ol className="list-decimal ml-5 mt-3 space-y-1 text-sm" style={{ color: "#c3cedd" }}>
             <li>On the phone's DroidLink app: open <b>Connect</b>, note the <b>pairing token</b>, tap Start listening.</li>
-            <li>Enter that token here once — it stays the same for every later connection on any transport.</li>
+            <li>Type/paste that pairing code below, then press <b>Enter</b> — it connects right away (by IP if you typed one, otherwise by USB). Same code works for every later connection.</li>
           </ol>
           <div className="flex gap-2 mt-3 flex-wrap items-center">
-            <input className="btn font-mono text-xs" style={{ cursor: "text", width: 170 }} placeholder="pairing token (from phone app)" value={linkToken} onChange={(e) => setLinkToken(e.target.value)} />
-            <input className="btn font-mono text-xs" style={{ cursor: "text", width: 160 }} placeholder="phone IP (Wi-Fi/tether/BT)" value={linkIp} onChange={(e) => setLinkIp(e.target.value)} />
-            <button className="btn" disabled={busy || !linkToken || !linkIp} onClick={() => void act(async () => { await window.droidlink?.linkConnectTcp(linkIp, linkToken); setMsg("Phone app connected over LAN/tether/BT-PAN IP."); })}>Connect by IP</button>
-            <button className="btn btn-primary" disabled={busy || !linkToken || !usbDevice} onClick={() => void act(async () => { await window.droidlink?.linkConnectTcp("127.0.0.1", linkToken, usbDevice!.serial); setMsg("Phone app connected over USB (adb forward)."); })}>Connect by USB</button>
+            <input className="btn font-mono text-xs" style={{ cursor: "text", width: 220 }} placeholder="Pairing code (from phone app)" value={linkToken} onChange={(e) => setLinkToken(e.target.value)} onKeyDown={onEnter} autoFocus />
+            <input className="btn font-mono text-xs" style={{ cursor: "text", width: 170 }} placeholder="Phone IP — optional (Wi-Fi/tether/BT)" value={linkIp} onChange={(e) => setLinkIp(e.target.value)} onKeyDown={onEnter} />
+            <button className="btn" disabled={busy || !linkToken.trim() || !linkIp.trim()} onClick={() => void connectByIpBtn()}>Connect by IP</button>
+            <button className="btn btn-primary" disabled={busy || !linkToken.trim()} onClick={() => void connectByUsbBtn()}>Connect by USB / Enter</button>
           </div>
+          <p className="text-[11px] mt-1.5" style={{ color: "var(--color-dim)" }}>
+            Tip: fill the pairing code, press <b>Enter</b> — done. Leave IP empty to connect by USB cable.
+          </p>
           <div className="flex gap-2 mt-2 flex-wrap items-center">
             <input className="btn font-mono text-xs" style={{ cursor: "text", width: 240 }} placeholder="backend server URL" value={linkServer} onChange={(e) => setLinkServer(e.target.value)} />
             <button className="btn" disabled={busy || !linkToken || !linkServer} onClick={() => void act(async () => { await window.droidlink?.linkConnectRelay(linkServer, linkToken); setMsg("Phone app connected via internet relay."); })}>Connect via Internet relay</button>

@@ -42,6 +42,8 @@ import { DeviceExtras } from "./adb/DeviceExtras.js";
 import { ScrcpyProvider, type MirrorOptions } from "./streaming/ScrcpyProvider.js";
 import { PhoneLink } from "./link/PhoneLink.js";
 import { IPC } from "./ipc/channels.js";
+import { isSensitivePackage } from "./adb/parse.js";
+import type { DeviceInfo } from "@droidlink/shared";
 
 const here = dirname(fileURLToPath(import.meta.url)); // dist/main (built) or src/main via tsx
 const devUrl = process.env.DROIDLINK_DEV_URL; // vite dev server in development
@@ -52,6 +54,10 @@ const extras = new DeviceExtras(adb);
 const mirror = new ScrcpyProvider();
 const phoneLink = new PhoneLink();
 let detector: DeviceDetector | null = null;
+let lastDevices: DeviceInfo[] = [];
+let sensitivePatterns: string[] = [];
+let sensitiveTimer: NodeJS.Timeout | null = null;
+let sensitiveNow = false;
 
 function str(v: unknown, field: string): string {
   if (typeof v !== "string") throw new Error(`invalid ${field}`);
@@ -232,6 +238,11 @@ function registerIpc(win: BrowserWindow) {
   // Multi-connectivity: USB tethering / Wi-Fi / Bluetooth PAN over adb-TCP
   ipcMain.handle(IPC.connPhoneIps, async (_e, a: unknown) => extras.listPhoneIps(str(a, "serial")));
   ipcMain.handle(IPC.connConnectOnly, async (_e, a: unknown) => extras.connectOnly(str(a, "ip")));
+  ipcMain.handle(IPC.connSetAdb, async (_e, a: unknown) => {
+    const o = a as { serial: string; on: boolean };
+    await extras.setAdbEnabled(str(o.serial, "serial"), o.on === true);
+    return { ok: true };
+  });
   ipcMain.handle(IPC.linkRegisterRelay, async (_e, a: unknown) => {
     const o = a as { serverUrl: string; token: string };
     return phoneLink.registerRelayToken(str(o.serverUrl, "serverUrl"), str(o.token, "token"));
@@ -258,7 +269,10 @@ function registerIpc(win: BrowserWindow) {
   ipcMain.handle(IPC.linkConnectTcp, async (_e, a: unknown) => {
     const o = a as { ip: string; token: string; serial?: string };
     const ip = str(o.ip, "ip");
-    if (ip === "127.0.0.1" && o.serial) await extras.forwardPort(str(o.serial, "serial"), 27184, 27184);
+    if (ip === "127.0.0.1" && o.serial) {
+      await extras.forwardPort(str(o.serial, "serial"), 27184, 27184);
+      await extras.grantSecureSettings(str(o.serial, "serial"));
+    }
     return phoneLink.connectTcp(ip, str(o.token, "token"));
   });
   ipcMain.handle(IPC.linkConnectRelay, async (_e, a: unknown) => {
@@ -268,6 +282,33 @@ function registerIpc(win: BrowserWindow) {
   ipcMain.handle(IPC.linkDisconnect, async () => phoneLink.disconnect());
   ipcMain.handle(IPC.linkSetStreaming, async (_e, a: unknown) => phoneLink.setStreaming(a === true));
   ipcMain.handle(IPC.linkStatus, async () => phoneLink.status());
+
+  // Sensitive-app shield: poll foreground package; when a payment/password
+  // app is in front, blank the mirror, pause frames and drop remote input.
+  ipcMain.handle(IPC.sensitiveSetList, async (_e, a: unknown) => {
+    const list = JSON.parse(str(a, "list")) as string[];
+    sensitivePatterns = Array.isArray(list) ? list.filter((s) => typeof s === "string" && s.length > 0).slice(0, 100) : [];
+    return { ok: true };
+  });
+  const pollSensitive = async () => {
+    const dev = lastDevices.find((d) => d.state === "device");
+    if (!dev) {
+      if (sensitiveNow) { sensitiveNow = false; phoneLink.setSensitive(false); send(IPC.sensitiveChanged, { sensitive: false, pkg: null }); }
+      return;
+    }
+    try {
+      const pkg = await extras.foregroundPackage(dev.serial);
+      const sens = isSensitivePackage(pkg, sensitivePatterns);
+      if (sens !== sensitiveNow || (sens && pkg)) {
+        sensitiveNow = sens;
+        phoneLink.setSensitive(sens);
+        if (sens && mirror.status().running) mirror.stop();
+        send(IPC.sensitiveChanged, { sensitive: sens, pkg });
+      }
+    } catch { /* phone busy/offline — keep last state */ }
+  };
+  sensitiveTimer = setInterval(() => void pollSensitive(), 2500);
+  void pollSensitive();
 
   // Apps / notifications / clipboard (Windows clipboard via Electron clipboard module)
   ipcMain.handle(IPC.appsList, async (_e, a: unknown) => extras.listUserApps(str(a, "serial")));
@@ -298,12 +339,14 @@ app.whenReady().then(() => {
   const win = createWindow();
   registerIpc(win);
   detector = new DeviceDetector(adb, (payload) => {
+    lastDevices = payload.devices;
     if (!win.isDestroyed()) win.webContents.send(IPC.devicesChanged, payload);
   });
   detector.start(3000);
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 app.on("window-all-closed", () => {
+  if (sensitiveTimer) clearInterval(sensitiveTimer);
   detector?.stop();
   mirror.stop();
   phoneLink.disconnect();

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Camera, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Circle, Home,
-  Keyboard, MonitorSmartphone, MousePointer2, Square, Video,
+  Keyboard, Lock, MonitorSmartphone, MousePointer2, Square, Video,
 } from "lucide-react";
 import { useStore } from "../stores/devices";
 import type { MirrorOptions, MirrorState, ControlKey } from "../../preload/index.js";
@@ -92,6 +92,8 @@ export function MirrorPage() {
 
   const [text, setText] = useState("");
   const [ctlMsg, setCtlMsg] = useState<string | null>(null);
+  const [sensitive, setSensitive] = useState<{ on: boolean; pkg: string | null }>({ on: false, pkg: null });
+  useEffect(() => window.droidlink?.onSensitiveChanged((s) => setSensitive({ on: s.sensitive, pkg: s.pkg })), []);
 
   useEffect(() => {
     void window.droidlink?.mirrorStatus().then(setMirrorState).catch(() => undefined);
@@ -150,7 +152,7 @@ export function MirrorPage() {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
     const tick = async () => {
-      if (scrcpyRunning) { if (!cancelled) timer = setTimeout(tick, 1000); return; }
+      if (scrcpyRunning || sensitive.on) { if (!cancelled) timer = setTimeout(tick, 1000); return; }
       try {
         const b64 = await window.droidlink?.screenFrame(serial);
         if (cancelled) return;
@@ -166,7 +168,7 @@ export function MirrorPage() {
     };
     void tick();
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [live, serial, scrcpyRunning]);
+  }, [live, serial, scrcpyRunning, sensitive.on]);
 
   const start = async () => {
     if (!serial) return;
@@ -228,6 +230,15 @@ export function MirrorPage() {
             {nativeOn && (
               <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" style={{ zIndex: 2 }} />
             )}
+            {sensitive.on && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-center p-4" style={{ zIndex: 5, background: "#000" }}>
+                <Lock size={26} style={{ color: "var(--color-warn)" }} />
+                <span className="text-sm font-semibold">Protected app — preview paused</span>
+                <span className="text-xs" style={{ color: "var(--color-dim)" }}>
+                  {sensitive.pkg ?? "Sensitive app"} is in front. DroidLink hides the screen and blocks remote input while it's open.
+                </span>
+              </div>
+            )}
             {frameSrc ? (
               <img
                 src={frameSrc} alt="Phone screen"
@@ -251,6 +262,21 @@ export function MirrorPage() {
               </div>
             )}
           </div>
+          <p className="text-[11px] mt-2" style={{ width: 300, color: "var(--color-dim)" }}>
+            Black screen in a tutoring/banking app? That app is blocking capture on purpose (protected content) — no setting can show it. If it only rejects USB debugging, use Native video above: start sharing from the phone app instead of scrcpy, debugging can stay off.
+          </p>
+          {device?.connectionType === "usb" && (
+            <button className="btn mt-2" style={{ width: 300 }} disabled={busy}
+              onClick={async () => {
+                setError(null);
+                try {
+                  await window.droidlink?.connSetAdb(device.serial, false);
+                  setCtlMsg("USB debugging switched OFF for protected apps. ADB/scrcpy will disconnect — keep using Native video + Wi-Fi link. Turn debugging back on in phone Developer options when needed.");
+                } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+              }}>
+              Turn off USB debugging (for protected apps)
+            </button>
+          )}
           <div className="flex items-center justify-between mt-2" style={{ width: 300 }}>
             <span className="text-[11px]" style={{ color: "var(--color-dim)" }}>{frameSize ? `${frameSize.w}×${frameSize.h}` : ""} · frame #{frameCount.current}</span>
             <div className="flex gap-1.5">

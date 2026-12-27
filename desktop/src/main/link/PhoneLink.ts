@@ -27,6 +27,11 @@ export class PhoneLink {
   private state: LinkState = { connected: false, transport: "none", streaming: false, framesSent: 0 };
   private listeners = new Set<(s: LinkState) => void>();
   private frameListeners = new Set<(f: { dataB64: string; key: boolean }) => void>();
+  private sensitive = false;
+  /** Sensitive-app shield: while a payment/password app is in front on the
+   *  phone, laptop->phone frames pause and phone->laptop input is dropped. */
+  setSensitive(on: boolean): void { this.sensitive = on; }
+  isSensitive(): boolean { return this.sensitive; }
   onFrame(cb: (f: { dataB64: string; key: boolean }) => void): () => void {
     this.frameListeners.add(cb);
     return () => this.frameListeners.delete(cb);
@@ -171,7 +176,7 @@ export class PhoneLink {
   private stopFrames(): void { if (this.frameTimer) { clearInterval(this.frameTimer); this.frameTimer = null; } }
 
   private async captureOnce(): Promise<void> {
-    if (this.capturing || !this.state.connected) return;
+    if (this.capturing || !this.state.connected || this.sensitive) return;
     this.capturing = true;
     try {
       const sources = await desktopCapturer.getSources({ types: ["screen"], thumbnailSize: { width: 854, height: 480 }, fetchWindowIcons: false });
@@ -199,6 +204,7 @@ export class PhoneLink {
 
   // ---------- phone input -> Windows ----------
   private async handleInput(msg: Record<string, unknown>): Promise<void> {
+    if (this.sensitive) return; // shield: never inject input while a sensitive app is front
     try {
       const type = String(msg.type ?? "");
       if (type === "CLIPBOARD_SET") {
