@@ -200,23 +200,14 @@ export function MirrorPage() {
     return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
   };
 
-  if (!device) {
-    return (
-      <div>
-        <h1 className="text-xl font-semibold flex items-center gap-2"><MonitorSmartphone size={20} /> Screen Mirror & Remote Control</h1>
-        <div className="card p-6 mt-5 max-w-2xl text-sm" style={{ color: "var(--color-dim)" }}>
-          No authorized device — connect your phone via USB (Dashboard), tap Allow on its prompt, and the live
-          phone screen with full mouse/keyboard control appears right here on this page.
-        </div>
-      </div>
-    );
-  }
+  // No early return: with USB debugging OFF there is no ADB device, but
+  // native sharing over the phone-app link still works on this page.
 
   return (
     <div>
       <h1 className="text-xl font-semibold flex items-center gap-2"><MonitorSmartphone size={20} /> Screen Mirror & Remote Control</h1>
       <p className="text-sm mt-1" style={{ color: "var(--color-dim)" }}>
-        {device.model} · live view below — click or drag directly on the phone picture to tap/swipe.
+        {device ? `${device.model} · live view below — click or drag directly on the phone picture to tap/swipe.` : "Native-only mode (USB debugging off) — on the phone: Start listening, then Start sharing; here press Native video."}
         All keys and typing are on this same page. {live ? "Frames stream via screencap (~1 fps, precise tapping); start scrcpy for smooth video." : "Live view paused."}
       </p>
 
@@ -258,7 +249,7 @@ export function MirrorPage() {
               />
             ) : (
               <div className="flex items-center justify-center text-center text-sm p-8" style={{ aspectRatio: "9 / 19.5", color: "var(--color-dim)" }}>
-                {live ? (frameErr ? `Waiting for frames… (${frameErr})` : "Loading phone screen…") : "Live view off — toggle it on"}
+                {live ? (frameErr ? `Waiting for frames… (${frameErr})` : device ? "Loading phone screen…" : "Native-only: tap Start sharing on the phone app, then Native video here") : "Live view off — toggle it on"}
               </div>
             )}
           </div>
@@ -270,7 +261,7 @@ export function MirrorPage() {
               onClick={async () => {
                 setError(null);
                 try {
-                  await window.droidlink?.connSetAdb(device.serial, false);
+                  await window.droidlink?.connSetAdb(device?.serial ?? "", false);
                   setCtlMsg("USB debugging switched OFF for protected apps. ADB/scrcpy will disconnect — keep using Native video + Wi-Fi link. Turn debugging back on in phone Developer options when needed.");
                 } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
               }}>
